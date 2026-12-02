@@ -399,7 +399,7 @@
               <!-- star column: the buttons keep to one row until the pane is squeezed to its MinWidth -->
               <WrapPanel Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center">
                 <c:IconButton x:Name="PasteButton" Icon="ContentPaste" Classes="paneAction"
-                              Click="OnPaste" ToolTip.Tip="Paste from clipboard (Ctrl+V / Ctrl+Shift+V)"
+                              Click="OnPaste" ToolTip.Tip="Paste from clipboard (Ctrl+Shift+V)"
                               AutomationProperties.Name="Paste from the clipboard"/>
                 <c:IconButton x:Name="MicButton" Icon="{Binding Dictation.MicIcon}" Classes="paneAction"
                               Command="{Binding Dictation.ToggleMicCommand}" IsEnabled="{Binding Dictation.MicEnabled}"
