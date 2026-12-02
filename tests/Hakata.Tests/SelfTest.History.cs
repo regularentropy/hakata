@@ -58,7 +58,10 @@ public partial class SelfTest
             var vm2 = new HistoryViewModel(h2, _ => { }, _ => { });
             vm2.SetSelection(vm2.Entries.ToList());
             Assert.True(vm2.CanAct, "sidebar: a selection makes the actions available");
-            vm2.DeleteSelectedCommand.Execute(null);
+            vm2.DeleteSelectedCommand.Execute(null); // arms
+            Assert.True(h2.Entries.Count == 2 && vm2.DeleteArmed && vm2.DeleteButtonText == "Confirm delete?",
+                "sidebar: delete asks before removing anything");
+            vm2.DeleteSelectedCommand.Execute(null); // deletes
             Assert.True(vm2.Selection.Count == 0 && !vm2.CanAct, "sidebar: delete drops the selection and CanAct follows");
             h2.Add(new HistoryEntry { From = "en", To = "de", Source = "e", Output = "f" });
             vm2.Refresh();
@@ -86,7 +89,8 @@ public partial class SelfTest
 
         vm.SelectedEntry = entry;
         vm.SetSelection([]);
-        vm.DeleteSelectedCommand.Execute(null);
+        vm.DeleteSelectedCommand.Execute(null); // arms
+        vm.DeleteSelectedCommand.Execute(null); // deletes
         Assert.True(!history.Entries.Contains(entry), "sidebar: delete removes the selected entry");
         Assert.True(history.Entries.Count == 1, "sidebar: a one-row selection deletes only that row");
 
@@ -94,7 +98,8 @@ public partial class SelfTest
         history.Add(new HistoryEntry { From = "en", To = "de", Source = "later", Output = "spaeter" });
         vm.Refresh();
         vm.SetSelection([second, vm.Entries[0]]);
-        vm.DeleteSelectedCommand.Execute(null);
+        vm.DeleteSelectedCommand.Execute(null); // arms
+        vm.DeleteSelectedCommand.Execute(null); // deletes
         Assert.True(history.Entries.Count == 0 && vm.Selection.Count == 0 && vm.IsEmpty,
             "sidebar: delete removes every picked row and drops the selection");
 

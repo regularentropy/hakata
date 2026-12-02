@@ -224,6 +224,9 @@
             <Setter Property="Foreground" Value="{DynamicResource Danger}"/>
             <Setter Property="BorderBrush" Value="{DynamicResource Danger}"/>
         </Style>
+        <Style Selector="MenuItem.armed">
+            <Setter Property="Foreground" Value="{DynamicResource Danger}"/>
+        </Style>
         <Style Selector="TabControl.nav">
             <Setter Property="ItemsPanel">
                 <ItemsPanelTemplate>

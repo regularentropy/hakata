@@ -33,6 +33,7 @@ public sealed partial class HistoryViewModel : Observable
     [ObservableProperty] private string emptyText = "";
     [ObservableProperty] private string? searchText;
     [ObservableProperty] private bool clearArmed;
+    [ObservableProperty] private bool deleteArmed;
 
     HistoryEntry? current;
 
@@ -79,6 +80,19 @@ public sealed partial class HistoryViewModel : Observable
         ? $"Click again to delete all {history.Entries.Count} entries"
         : "Clear the whole history (asks once)";
 
+    public string DeleteButtonText => DeleteArmed ? "Confirm delete?" : "Delete selected";
+
+    /// <summary>Says how much the armed click will delete, instead of a bare "confirm".</summary>
+    public string DeleteTip
+    {
+        get
+        {
+            if (!DeleteArmed) return "Delete the selected entries (asks once)";
+            var count = Targets().Count;
+            return count == 1 ? "Click again to delete this entry" : $"Click again to delete these {count} entries";
+        }
+    }
+
     void RaiseActionState() => Notify(nameof(CanAct), nameof(FavoriteIcon), nameof(FavoriteText));
 
     partial void OnFavoritesOnlyChanged(bool value) => Refresh();
@@ -88,9 +102,12 @@ public sealed partial class HistoryViewModel : Observable
     partial void OnClearArmedChanged(bool value) =>
         Notify(nameof(ClearButtonText), nameof(ClearTip));
 
+    partial void OnDeleteArmedChanged(bool value) =>
+        Notify(nameof(DeleteButtonText), nameof(DeleteTip));
+
     partial void OnSelectedEntryChanged(HistoryEntry? value)
     {
-        DisarmClear();
+        Disarm();
         if (value is not null) restore(value);
     }
 
@@ -118,7 +135,7 @@ public sealed partial class HistoryViewModel : Observable
             : FavoritesOnly
                 ? "No favorites yet. Translate something and star it."
                 : "Nothing here yet… Try translating something!";
-        DisarmClear();
+        Disarm();
     }
 
     static bool Matches(HistoryEntry entry, string query) =>
@@ -135,9 +152,11 @@ public sealed partial class HistoryViewModel : Observable
         foreach (var entry in Entries) entry.RaiseAgoChanged();
     }
 
-    void DisarmClear()
+    /// <summary>A selection change or list refresh cancels a pending confirm-click.</summary>
+    void Disarm()
     {
         if (ClearArmed) ClearArmed = false;
+        if (DeleteArmed) DeleteArmed = false;
     }
 
     [RelayCommand] void ShowAll() => Show(favoritesOnly: false);
@@ -279,6 +298,7 @@ public sealed partial class HistoryViewModel : Observable
         return current is { } entry ? [entry] : [];
     }
 
+    /// <summary>Deleting is not undoable, so the first click only arms the menu item.</summary>
     [RelayCommand]
     void DeleteSelected()
     {
@@ -286,6 +306,16 @@ public sealed partial class HistoryViewModel : Observable
         if (entries.Count == 0)
         {
             report("Select an entry first");
+            return;
+        }
+
+        if (!DeleteArmed)
+        {
+            DeleteArmed = true;
+            // the menu stays open on this click, so the confirm is the item now showing
+            report(entries.Count == 1
+                ? "Click Confirm delete? to delete this entry"
+                : $"Click Confirm delete? to delete {entries.Count} entries");
             return;
         }
 

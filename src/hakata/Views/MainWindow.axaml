@@ -118,7 +118,11 @@
               <ListBox.ContextMenu>
                 <ContextMenu>
                   <MenuItem Header="{Binding History.FavoriteText}" Command="{Binding History.ToggleFavoriteCommand}"/>
-                  <MenuItem Header="Delete selected" Command="{Binding History.DeleteSelectedCommand}"/>
+                  <!-- StaysOpenOnClick: the arming click must not close the menu, or the confirm
+                       needs a second right-click; the menu is closed in code once the delete ran -->
+                  <MenuItem Header="{Binding History.DeleteButtonText}" Command="{Binding History.DeleteSelectedCommand}"
+                            ToolTip.Tip="{Binding History.DeleteTip}" Classes.armed="{Binding History.DeleteArmed}"
+                            StaysOpenOnClick="True"/>
                 </ContextMenu>
               </ListBox.ContextMenu>
               <ListBox.ItemTemplate>

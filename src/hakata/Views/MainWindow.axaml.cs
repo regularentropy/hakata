@@ -115,12 +115,18 @@ public partial class MainWindow : Window, TranslateViewModel.IKeyboardHost
         {
             disarmTimer.Stop();
             ViewModel.History.ClearArmed = false;
+            ViewModel.History.DeleteArmed = false;
             ViewModel.Presets.DeleteArmed = false;
         };
         ViewModel.History.PropertyChanged += (_, e) =>
         {
-            if (e.PropertyName == nameof(HistoryViewModel.ClearArmed) && ViewModel.History.ClearArmed)
+            if ((e.PropertyName == nameof(HistoryViewModel.ClearArmed) && ViewModel.History.ClearArmed) ||
+                (e.PropertyName == nameof(HistoryViewModel.DeleteArmed) && ViewModel.History.DeleteArmed))
                 RestartDisarmTimer();
+            // the delete item stays open on the arming click (StaysOpenOnClick) so the confirm is one
+            // click away; close the menu once the arm is spent — the confirming click or the timer
+            if (e.PropertyName == nameof(HistoryViewModel.DeleteArmed) && !ViewModel.History.DeleteArmed)
+                HistoryList.ContextMenu?.Close();
         };
         ViewModel.Presets.PropertyChanged += (_, e) =>
         {
