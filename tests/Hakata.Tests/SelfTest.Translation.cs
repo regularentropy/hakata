@@ -442,6 +442,53 @@ public partial class SelfTest
               && publicUri.Host == "cdn.example.com", "link: a public https file is fetched");
     }
 
+    /// <summary>H1: a provider failure maps to a status line that names the fix; the raw detail rides the tooltip.</summary>
+    [Fact]
+    public async Task ProviderErrorStatusMapping()
+    {
+        var prefix = LocalPrefix();
+        using var listener = StartMock(prefix, async ctx =>
+        {
+            _ = await new StreamReader(ctx.Request.InputStream).ReadToEndAsync();
+            ctx.Response.StatusCode = 401;
+            ctx.Response.ContentType = "application/json";
+            await ctx.Response.OutputStream.WriteAsync(Encoding.UTF8.GetBytes("{\"error\":{\"message\":\"Incorrect API key provided\"}}"));
+            ctx.Response.Close();
+        });
+        var settings = new AppSettings { Providers = [new ProviderConfig { Name = "p", BaseUrl = prefix + "v1", ApiKey = "bad", Model = "mock" }] };
+        var dir = Path.Combine(Path.GetTempPath(), "hakata-test-" + Guid.NewGuid().ToString("n"));
+        using var http = new HttpClient();
+        var vm = NewTranslateVm(settings, dir, http);
+        try
+        {
+            vm.InputText = "hello";
+            await vm.TranslateAsync();
+            Assert.True(vm.IsError, "errors: the failed run is flagged");
+            Assert.True(vm.Status.Contains("rejected the API key"), $"errors: a 401 names the fix ('{vm.Status}')");
+            Assert.True(vm.StatusTip.Contains("401") && vm.StatusTip.Contains("Incorrect API key provided"),
+                $"errors: the raw provider detail rides the tooltip ('{vm.StatusTip}')");
+
+            // the sound button maps the same failure the same way
+            vm.OutputText = "Hallo";
+            await vm.Speak.ToggleCommand.ExecuteAsync(null);
+            Assert.True(vm.IsError && vm.Status.Contains("rejected the API key") && vm.StatusTip.Contains("401"),
+                $"errors: sound maps 401 the same way ('{vm.Status}' / '{vm.StatusTip}')");
+
+            // a host that never answers is a reachability hint, not a socket message
+            var dead = new AppSettings { Providers = [new ProviderConfig { Name = "p", BaseUrl = "http://127.0.0.1:1/", Model = "mock" }] };
+            var vm2 = NewTranslateVm(dead, dir, http);
+            vm2.InputText = "hello";
+            await vm2.TranslateAsync();
+            Assert.True(vm2.IsError && vm2.Status.Contains("Could not reach 127.0.0.1"),
+                $"errors: an unreachable host says so ('{vm2.Status}')");
+        }
+        finally
+        {
+            listener.Stop();
+            try { Directory.Delete(dir, true); } catch (Exception) { }
+        }
+    }
+
     [Fact]
     public void ViewModelCases()
     {

@@ -65,6 +65,8 @@ public sealed partial class TranslateViewModel : Observable, IDisposable
     [ObservableProperty] private string? inputText;
     [ObservableProperty] private string outputText = "";
     [ObservableProperty] private string status = "";
+    /// <summary>The raw detail behind an error status (the mapped summary is the status itself).</summary>
+    [ObservableProperty] private string? statusDetail;
     [ObservableProperty] private string charCount = "";
     [ObservableProperty] private string detected = "";
     [ObservableProperty] private string alternativesDescription = "";
@@ -104,9 +106,9 @@ public sealed partial class TranslateViewModel : Observable, IDisposable
         ModelMenu = new(settingsService, () => Chrome.Tier, m => Status = m, RefreshProviderLabel);
         Usage = new(settingsService, provider);
         Dictation = new(recorder, provider, coordinator, settings, message => Status = message,
-            e => IsError = e, AppendToInput, AddCost);
+            e => IsError = e, AppendToInput, AddCost, detail => StatusDetail = detail);
         Speak = new(provider, settings, player, history, () => History.Current, () => OutputText,
-            message => Status = message, e => IsError = e, AddCost, coordinator);
+            message => Status = message, e => IsError = e, AddCost, coordinator, statusDetail: detail => StatusDetail = detail);
     }
 
     /// <summary>
@@ -201,6 +203,9 @@ public sealed partial class TranslateViewModel : Observable, IDisposable
     /// <summary>The status line, unless the shown result is stale — then the reason and the retranslate hint win.</summary>
     public string StatusDisplay => IsStale && !IsBusy ? $"{staleReason} — Ctrl+Enter to retranslate" : Status;
 
+    /// <summary>The status line's tooltip: the raw provider detail when the line itself is a mapped summary.</summary>
+    public string StatusTip => StatusDetail ?? Status;
+
     /// <summary>A preset applied new options: the shown result no longer reflects them until a re-run.</summary>
     void MarkOptionsChanged()
     {
@@ -236,7 +241,13 @@ public sealed partial class TranslateViewModel : Observable, IDisposable
         OnPropertyChanged(nameof(StatusDisplay));
     }
 
-    partial void OnStatusChanged(string value) => OnPropertyChanged(nameof(StatusDisplay));
+    partial void OnStatusChanged(string value)
+    {
+        OnPropertyChanged(nameof(StatusDisplay));
+        StatusDetail = null; // every new status carries its own tooltip; an error sets the raw one right after
+    }
+
+    partial void OnStatusDetailChanged(string? value) => OnPropertyChanged(nameof(StatusTip));
 
     partial void OnOutputTextChanged(string value)
     {
@@ -412,7 +423,9 @@ public sealed partial class TranslateViewModel : Observable, IDisposable
             if (myRun != run) return; // a superseded run's failure belongs to nobody
             if (myRun != shown) return; // the panes show another entry; its failure is not theirs to show
             IsError = true;
-            Status = "Error: " + ex.Message;
+            // a status line that names the fix; the raw provider detail stays on the tooltip
+            Status = ProviderErrors.StatusMessage(ex, "Translation", settings.Route(Chrome.Tier).BaseUrl);
+            StatusDetail = ex.Message;
         }
         finally
         {
@@ -475,7 +488,7 @@ public sealed partial class TranslateViewModel : Observable, IDisposable
         {
             if (!ReferenceEquals(entry, History.Current)) return;
             AlternativesFailed = true;
-            AlternativesDescription = "Error: " + ex.Message;
+            AlternativesDescription = ProviderErrors.StatusMessage(ex, "Alternatives", settings.Route(Chrome.Tier).BaseUrl);
             Status = "Alternatives failed";
             IsError = true;
         }
@@ -506,7 +519,8 @@ public sealed partial class TranslateViewModel : Observable, IDisposable
         catch (Exception ex)
         {
             if (!ReferenceEquals(entry, History.Current)) return;
-            Status = "Word insights failed: " + ex.Message;
+            Status = ProviderErrors.StatusMessage(ex, "Word insights", settings.Route(Chrome.Tier).BaseUrl);
+            StatusDetail = ex.Message;
             IsError = true;
         }
     }

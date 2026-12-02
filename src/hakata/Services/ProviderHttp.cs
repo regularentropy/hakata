@@ -70,7 +70,8 @@ internal static class ProviderHttp
     {
         if (res.IsSuccessStatusCode) return;
         var body = await ReadTextCappedAsync(res.Content, 64_000, ct);
-        throw new HttpRequestException($"{(int)res.StatusCode} {res.ReasonPhrase}: {Describe(body)}");
+        // the status rides on the exception, so the UI can map it to a remediation hint without parsing the message text
+        throw new HttpRequestException($"{(int)res.StatusCode} {res.ReasonPhrase}: {Describe(body)}", null, res.StatusCode);
     }
 
     /// <summary>A body read up to <paramref name="cap"/> bytes; the rest of the stream is dropped.</summary>

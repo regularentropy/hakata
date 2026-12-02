@@ -29,10 +29,12 @@ public sealed partial class SpeakViewModel : Observable, IDisposable
     readonly Action<string> status;
     readonly Action<bool> setError;
     readonly Action<HistoryEntry?, double> addCost;
+    readonly Action<string?>? statusDetail;
 
     public SpeakViewModel(ISpeechProvider provider, AppSettings settings, ISpeechPlayer player, History history,
         Func<HistoryEntry?> currentEntry, Func<string> textToSpeak, Action<string> status, Action<bool> setError,
-        Action<HistoryEntry?, double> addCost, TranslationCoordinator coordinator, SoundCache? cache = null)
+        Action<HistoryEntry?, double> addCost, TranslationCoordinator coordinator, SoundCache? cache = null,
+        Action<string?>? statusDetail = null)
     {
         this.provider = provider;
         this.settings = settings;
@@ -45,6 +47,7 @@ public sealed partial class SpeakViewModel : Observable, IDisposable
         this.status = status;
         this.setError = setError;
         this.addCost = addCost;
+        this.statusDetail = statusDetail;
         // deleting, starring or clearing an entry changes which clips are allowed to stay
         history.Changed += Prune;
     }
@@ -144,6 +147,11 @@ public sealed partial class SpeakViewModel : Observable, IDisposable
                 settings.EffectiveSoundVoice, text));
     }
 
+    /// <summary>The endpoint a render goes to, or null when the settings hold an unparsable URL —
+    /// naming it in an error must never throw inside the error handler.</summary>
+    string? RequestUrl() => ProviderErrors.SafeUrl(() =>
+        ProviderUrls.OrOverride(settings.SoundUrl, ProviderUrls.SpeakUrl(settings.SoundRoute.BaseUrl)));
+
     async Task Run(bool force)
     {
         if (IsSpeaking)
@@ -191,7 +199,9 @@ public sealed partial class SpeakViewModel : Observable, IDisposable
         catch (Exception ex)
         {
             setError(true);
-            status("Sound failed: " + ex.Message);
+            // a status line that names the fix; the raw provider detail stays on the tooltip
+            status(ProviderErrors.StatusMessage(ex, "Sound", RequestUrl()));
+            statusDetail?.Invoke(ex.Message);
         }
         finally
         {

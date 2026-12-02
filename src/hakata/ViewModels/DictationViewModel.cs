@@ -1,4 +1,5 @@
 using System;
+using System.Net;
 using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
@@ -25,9 +26,11 @@ public sealed partial class DictationViewModel : Observable
     readonly Action<bool> setError;
     readonly Action<string> appendToInput;
     readonly Action<double> addCost;
+    readonly Action<string?>? statusDetail;
 
     public DictationViewModel(IAudioRecorder recorder, ISpeechProvider provider, TranslationCoordinator coordinator,
-        AppSettings settings, Action<string> status, Action<bool> setError, Action<string> appendToInput, Action<double> addCost)
+        AppSettings settings, Action<string> status, Action<bool> setError, Action<string> appendToInput, Action<double> addCost,
+        Action<string?>? statusDetail = null)
     {
         this.recorder = recorder;
         this.provider = provider;
@@ -37,6 +40,7 @@ public sealed partial class DictationViewModel : Observable
         this.setError = setError;
         this.appendToInput = appendToInput;
         this.addCost = addCost;
+        this.statusDetail = statusDetail;
     }
 
     [ObservableProperty] private bool isRecording;
@@ -88,6 +92,11 @@ public sealed partial class DictationViewModel : Observable
         }
     }
 
+    /// <summary>The endpoint an upload goes to, or null when the settings hold an unparsable URL —
+    /// naming it in an error must never throw inside the error handler.</summary>
+    string? RequestUrl() => ProviderErrors.SafeUrl(() =>
+        ProviderUrls.OrOverride(settings.SpeechUrl, ProviderUrls.AudioUrl(settings.SpeechRoute.BaseUrl)));
+
     async Task TranscribeRecordingAsync()
     {
         IsRecording = false;
@@ -128,17 +137,19 @@ public sealed partial class DictationViewModel : Observable
         {
             status(cts?.IsCancellationRequested == true ? "Transcription cancelled" : "Transcription timed out");
         }
-        catch (HttpRequestException ex) when (ex.Message.StartsWith("404", StringComparison.Ordinal))
+        catch (HttpRequestException ex) when (ex.StatusCode == HttpStatusCode.NotFound)
         {
             setError(true);
-            var url = ProviderUrls.OrOverride(settings.SpeechUrl, ProviderUrls.AudioUrl(settings.SpeechRoute.BaseUrl));
             // the provider answered: it just has no transcription route there, so name it and point at the fix
-            status($"No transcription endpoint at {url} — set one under Settings → Speech to text.");
+            status($"No transcription endpoint at {RequestUrl()} — set one under Settings → Speech to text.");
+            statusDetail?.Invoke(ex.Message);
         }
         catch (Exception ex)
         {
             setError(true);
-            status("Transcription failed: " + ex.Message);
+            // a status line that names the fix; the raw provider detail stays on the tooltip
+            status(ProviderErrors.StatusMessage(ex, "Transcription", RequestUrl()));
+            statusDetail?.Invoke(ex.Message);
         }
         finally
         {

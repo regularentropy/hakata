@@ -1377,6 +1377,8 @@ public partial class SelfTest
             }
             catch (HttpRequestException ex)
             {
+                Assert.True(ex.StatusCode == HttpStatusCode.Unauthorized,
+                    "models: the status rides on the exception so the UI can map it");
                 Assert.True(ex.Message.Contains("Incorrect API key provided"),
                     $"models: 401 surfaces the provider's message ({ex.Message})");
             }
