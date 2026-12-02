@@ -294,8 +294,7 @@ public partial class SelfTest
     [Fact]
     public async Task SseDoneTerminal()
     {
-        var port = 19180 + Random.Shared.Next(0, 90);
-        var prefix = $"http://127.0.0.1:{port}/";
+        var prefix = LocalPrefix();
         using var listener = new HttpListener();
         listener.Prefixes.Add(prefix);
         listener.Start();
@@ -342,8 +341,7 @@ public partial class SelfTest
     [Fact]
     public async Task SseLengthSignal()
     {
-        var port = 19280 + Random.Shared.Next(0, 90);
-        var prefix = $"http://127.0.0.1:{port}/";
+        var prefix = LocalPrefix();
         using var listener = new HttpListener();
         listener.Prefixes.Add(prefix);
         listener.Start();
@@ -615,8 +613,7 @@ public partial class SelfTest
     [Fact]
     public async Task PricedRun()
     {
-        var port = 18980 + Random.Shared.Next(0, 200);
-        var prefix = $"http://127.0.0.1:{port}/";
+        var prefix = LocalPrefix();
         using var listener = new HttpListener();
         listener.Prefixes.Add(prefix);
         listener.Start();
@@ -661,7 +658,7 @@ public partial class SelfTest
     [Fact]
     public async Task ReportedCostWins()
     {
-        var prefix = $"http://127.0.0.1:{18990 + Random.Shared.Next(0, 200)}/";
+        var prefix = LocalPrefix();
         using var listener = new HttpListener();
         listener.Prefixes.Add(prefix);
         listener.Start();
@@ -750,8 +747,7 @@ public partial class SelfTest
     [Fact]
     public async Task ExtraCosts()
     {
-        var port = 19680 + Random.Shared.Next(0, 200);
-        var prefix = $"http://127.0.0.1:{port}/";
+        var prefix = LocalPrefix();
         using var listener = new HttpListener();
         listener.Prefixes.Add(prefix);
         listener.Start();
@@ -945,8 +941,7 @@ public partial class SelfTest
     [Fact]
     public async Task ExtrasBillTheCapturedEntry()
     {
-        var port = 19880 + Random.Shared.Next(0, 200);
-        var prefix = $"http://127.0.0.1:{port}/";
+        var prefix = LocalPrefix();
         var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         using var listener = new HttpListener();
         listener.Prefixes.Add(prefix);
@@ -1045,8 +1040,7 @@ public partial class SelfTest
     [Fact]
     public async Task StreamingRoundTrip()
     {
-        var port = 18380 + Random.Shared.Next(0, 400);
-        var prefix = $"http://127.0.0.1:{port}/";
+        var prefix = LocalPrefix();
         string? seenBody = null;
         using var listener = new HttpListener();
         listener.Prefixes.Add(prefix);
@@ -1099,8 +1093,7 @@ public partial class SelfTest
     [Fact]
     public async Task ContinuationRoundTrip()
     {
-        var port = 18780 + Random.Shared.Next(0, 200);
-        var prefix = $"http://127.0.0.1:{port}/";
+        var prefix = LocalPrefix();
         var bodies = new List<string>();
         using var listener = new HttpListener();
         listener.Prefixes.Add(prefix);
@@ -1207,7 +1200,7 @@ public partial class SelfTest
     /// error surfaced via Describe, never the raw body shown, stored and billed as the translation.</summary>
     static async Task ErrorBodyIsNotTranslation()
     {
-        var prefix = $"http://127.0.0.1:{19500 + Random.Shared.Next(0, 100)}/";
+        var prefix = LocalPrefix();
         using var listener = StartMock(prefix, async ctx =>
         {
             ctx.Response.ContentType = "application/json";
@@ -1279,8 +1272,7 @@ public partial class SelfTest
     [Fact]
     public async Task ClearDropsResults()
     {
-        var port = 19100 + Random.Shared.Next(0, 90);
-        var prefix = $"http://127.0.0.1:{port}/";
+        var prefix = LocalPrefix();
 
 
         using var listener = StartMock(prefix, async ctx =>
@@ -1395,8 +1387,7 @@ public partial class SelfTest
     [Fact]
     public async Task RestoreKeepsInFlightRun()
     {
-        var port = 19400 + Random.Shared.Next(0, 90);
-        var prefix = $"http://127.0.0.1:{port}/";
+        var prefix = LocalPrefix();
 
 
         // the stream sends one chunk, then holds the rest until the test releases it
@@ -1472,8 +1463,7 @@ public partial class SelfTest
     [Fact]
     public async Task RestoreLoadsUsageIntoFooter()
     {
-        var port = 19920 + Random.Shared.Next(0, 40);
-        var prefix = $"http://127.0.0.1:{port}/";
+        var prefix = LocalPrefix();
 
 
         using var listener = StartMock(prefix, async ctx =>

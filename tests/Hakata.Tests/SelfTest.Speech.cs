@@ -19,31 +19,12 @@ namespace Hakata;
 /// <summary>Dependency-free checks for the parts that break silently: endpoints, SSE, prompts, JSON parsing, history.</summary>
 public partial class SelfTest
 {
-    /// <summary>Async form of WithTempHome: the temp dir and env var live until the body's task completes.</summary>
-    static async Task WithTempHomeAsync(Func<string, Task> body)
-    {
-        var dir = Path.Combine(Path.GetTempPath(), "hakata-test-" + Guid.NewGuid().ToString("n"));
-        var previous = Environment.GetEnvironmentVariable("HAKATA_HOME");
-        try
-        {
-            Directory.CreateDirectory(dir);
-            Environment.SetEnvironmentVariable("HAKATA_HOME", dir);
-            await body(dir);
-        }
-        finally
-        {
-            Environment.SetEnvironmentVariable("HAKATA_HOME", previous);
-            try { Directory.Delete(dir, true); } catch (Exception) { }
-        }
-    }
-
     /// <summary>Cancel during a speak render (the profile-swap path): the in-flight request is dropped, no clip
     /// reaches the player, the command reports the cancelled status, and the coordinator goes idle.</summary>
     [Fact]
     public async Task SpeakCancelDropsInFlightRender()
     {
-        var port = 19300 + Random.Shared.Next(0, 200);
-        var prefix = $"http://127.0.0.1:{port}/";
+        var prefix = LocalPrefix();
         using var listener = new HttpListener();
         listener.Prefixes.Add(prefix);
         listener.Start();
@@ -212,8 +193,7 @@ public partial class SelfTest
     [Fact]
     public async Task DictationRoundTrip()
     {
-        var port = 19120 + Random.Shared.Next(0, 200);
-        var prefix = $"http://127.0.0.1:{port}/";
+        var prefix = LocalPrefix();
         string? seenBody = null;
         string? seenAuth = null;
         string? seenPath = null;
@@ -343,8 +323,7 @@ public partial class SelfTest
     [Fact]
     public async Task SpeakRoundTrip()
     {
-        var port = 19320 + Random.Shared.Next(0, 200);
-        var prefix = $"http://127.0.0.1:{port}/";
+        var prefix = LocalPrefix();
         string? seenBody = null;
         string? seenAuth = null;
         string? seenPath = null;
@@ -588,8 +567,7 @@ public partial class SelfTest
     [Fact]
     public async Task SpeechCostCases()
     {
-        var port = 19520 + Random.Shared.Next(0, 200);
-        var prefix = $"http://127.0.0.1:{port}/";
+        var prefix = LocalPrefix();
         var clip = Encoding.ASCII.GetBytes("ID3-fake-mp3-payload");
 
 
@@ -786,8 +764,7 @@ public partial class SelfTest
     [Fact]
     public async Task SpeechCostHitsCapturedEntry()
     {
-        var port = 19620 + Random.Shared.Next(0, 90);
-        var prefix = $"http://127.0.0.1:{port}/";
+        var prefix = LocalPrefix();
         var clip = Encoding.ASCII.GetBytes("ID3-fake-mp3-payload");
 
 
@@ -825,38 +802,36 @@ public partial class SelfTest
             SoundModel = "tts-model", SoundVoice = "v", CacheSound = false,
             SoundUrl = prefix + "slow/audio/speech",
         };
-        var home = Path.Combine(Path.GetTempPath(), "hakata-test-" + Guid.NewGuid().ToString("n"));
-        var previous = Environment.GetEnvironmentVariable("HAKATA_HOME");
-        Environment.SetEnvironmentVariable("HAKATA_HOME", home);
-        var dir = Path.Combine(Path.GetTempPath(), "hakata-test-" + Guid.NewGuid().ToString("n"));
-        var history = new History(dir);
-        var e1 = new HistoryEntry { Source = "Hallo", Output = "Hello", From = "en", To = "de" };
-        var e2 = new HistoryEntry { Source = "Tag", Output = "Day", From = "en", To = "de" };
-        history.Add(e1);
-        history.Add(e2);
-        using var http = new HttpClient();
-        var vm = NewTranslateVm(settings, dir, http, history);
-        try
+        await WithTempHomeAsync(async home =>
         {
-            vm.History.Current = e1;
-            vm.OutputText = e1.Output;
-            var speaking = vm.Speak.ToggleCommand.ExecuteAsync(null);
-            for (var i = 0; i < 100 && !renderStarted.Task.IsCompleted; i++) await Task.Delay(20, TestContext.Current.CancellationToken);
-            Assert.True(renderStarted.Task.IsCompleted, "speech cost: the render is in flight before the switch");
+            var dir = Path.Combine(Path.GetTempPath(), "hakata-test-" + Guid.NewGuid().ToString("n"));
+            var history = new History(dir);
+            var e1 = new HistoryEntry { Source = "Hallo", Output = "Hello", From = "en", To = "de" };
+            var e2 = new HistoryEntry { Source = "Tag", Output = "Day", From = "en", To = "de" };
+            history.Add(e1);
+            history.Add(e2);
+            using var http = new HttpClient();
+            var vm = NewTranslateVm(settings, dir, http, history);
+            try
+            {
+                vm.History.Current = e1;
+                vm.OutputText = e1.Output;
+                var speaking = vm.Speak.ToggleCommand.ExecuteAsync(null);
+                for (var i = 0; i < 100 && !renderStarted.Task.IsCompleted; i++) await Task.Delay(20, TestContext.Current.CancellationToken);
+                Assert.True(renderStarted.Task.IsCompleted, "speech cost: the render is in flight before the switch");
 
-            vm.History.SelectedEntry = e2; // the panel moves to e2 while the render for e1 runs
-            gate.TrySetResult();
-            await speaking;
-            Assert.True(e1.Cost > 0, $"speech cost: the captured entry carries the render's cost ({e1.Cost})");
-            Assert.True(e2.Cost == 0, $"speech cost: the entry selected mid-render stays free ({e2.Cost})");
-        }
-        finally
-        {
-            Environment.SetEnvironmentVariable("HAKATA_HOME", previous);
-            listener.Stop();
-            try { Directory.Delete(home, true); } catch (Exception) { }
-            try { Directory.Delete(dir, true); } catch (Exception) { }
-        }
+                vm.History.SelectedEntry = e2; // the panel moves to e2 while the render for e1 runs
+                gate.TrySetResult();
+                await speaking;
+                Assert.True(e1.Cost > 0, $"speech cost: the captured entry carries the render's cost ({e1.Cost})");
+                Assert.True(e2.Cost == 0, $"speech cost: the entry selected mid-render stays free ({e2.Cost})");
+            }
+            finally
+            {
+                listener.Stop();
+                try { Directory.Delete(dir, true); } catch (Exception) { }
+            }
+        });
     }
 
     /// <summary>The clip the player decodes itself: whichever backend the OS gets — Media Foundation/ACM

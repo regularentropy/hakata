@@ -82,12 +82,14 @@ namespace Hakata
             return listener;
         }
 
+        /// <summary>A fresh localhost mock prefix on a random port, so tests never collide on a fixed one.</summary>
+        protected static string LocalPrefix() => $"http://127.0.0.1:{18000 + Random.Shared.Next(0, 2000)}/";
+
         /// <summary>Mock server that answers each of the given chat completions in order and
         /// records the request bodies.</summary>
         protected static async Task<(HttpListener Listener, string BaseUrl, List<string> Bodies)> StartMock(params string[] responses)
         {
-            var port = 18080 + Random.Shared.Next(0, 500);
-            var prefix = $"http://127.0.0.1:{port}/";
+            var prefix = LocalPrefix();
             var listener = new HttpListener();
             listener.Prefixes.Add(prefix);
             listener.Start();
@@ -110,6 +112,46 @@ namespace Hakata
             return (listener, prefix + "v1", bodies);
         }
 
+        /// <summary>A /models endpoint answering one fixed body; every other route is a 404.</summary>
+        protected static HttpListener CatalogServer(string prefix, string json)
+        {
+            return StartMock(prefix, async ctx =>
+            {
+                try
+                {
+                    ctx.Response.StatusCode = 404;
+                    if (ctx.Request.Url?.AbsolutePath.EndsWith("/models", StringComparison.Ordinal) == true)
+                    {
+                        ctx.Response.StatusCode = 200;
+                        ctx.Response.ContentType = "application/json";
+                        await ctx.Response.OutputStream.WriteAsync(Encoding.UTF8.GetBytes(json));
+                    }
+                }
+                catch (Exception) { /* the client went away */ }
+                finally { ctx.Response.Close(); }
+            });
+        }
+
+        /// <summary>A /models endpoint that answers with the given ids; every other route is a 404.</summary>
+        protected static HttpListener ModelsServer(string prefix, string jsonIds)
+        {
+            return StartMock(prefix, async ctx =>
+            {
+                try
+                {
+                    ctx.Response.StatusCode = 404; // no audio catalog on this one
+                    if (ctx.Request.Url?.AbsolutePath.EndsWith("/models", StringComparison.Ordinal) == true)
+                    {
+                        ctx.Response.StatusCode = 200;
+                        ctx.Response.ContentType = "application/json";
+                        await ctx.Response.OutputStream.WriteAsync(Encoding.UTF8.GetBytes("{\"data\":" + jsonIds + "}"));
+                    }
+                }
+                catch (Exception) { /* the client went away */ }
+                finally { ctx.Response.Close(); }
+            });
+        }
+
         /// <summary>Runs body with HAKATA_HOME pointed at a fresh temp dir, then restores the
         /// variable and deletes the dir. Sync form; use WithTempHomeAsync for async bodies.</summary>
         protected static T WithTempHome<T>(Func<string, T> body)
@@ -130,6 +172,24 @@ namespace Hakata
         }
 
         protected static void WithTempHome(Action<string> body) => WithTempHome<object?>(dir => { body(dir); return null; });
+
+        /// <summary>Async form of <see cref="WithTempHome{T}"/>: the temp dir and env var live until the body's task completes.</summary>
+        protected static async Task WithTempHomeAsync(Func<string, Task> body)
+        {
+            var dir = Path.Combine(Path.GetTempPath(), "hakata-test-" + Guid.NewGuid().ToString("n"));
+            var previous = Environment.GetEnvironmentVariable("HAKATA_HOME");
+            try
+            {
+                Directory.CreateDirectory(dir);
+                Environment.SetEnvironmentVariable("HAKATA_HOME", dir);
+                await body(dir);
+            }
+            finally
+            {
+                Environment.SetEnvironmentVariable("HAKATA_HOME", previous);
+                try { Directory.Delete(dir, true); } catch (Exception) { }
+            }
+        }
 
         /// <summary>The standard end-to-end view model: one provider from the settings, a history in dir,
         /// fakes for mic and player.</summary>

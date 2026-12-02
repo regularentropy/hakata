@@ -50,8 +50,7 @@ public partial class SelfTest
         Assert.True(empty.Error.Contains("Add a provider first"),
             $"setup: saving the empty row asks for a link instead of writing nothing ({empty.Error})");
 
-        var port = 18900 + Random.Shared.Next(0, 90);
-        var prefix = $"http://127.0.0.1:{port}/";
+        var prefix = LocalPrefix();
         using var listener = new HttpListener();
         listener.Prefixes.Add(prefix);
         listener.Start();
@@ -327,12 +326,8 @@ public partial class SelfTest
     [Fact]
     public void SettingsNullGraphs()
     {
-        var dir = Path.Combine(Path.GetTempPath(), "hakata-test-" + Guid.NewGuid().ToString("n"));
-        Directory.CreateDirectory(dir);
-        var previous = Environment.GetEnvironmentVariable("HAKATA_HOME");
-        try
+        WithTempHome(dir =>
         {
-            Environment.SetEnvironmentVariable("HAKATA_HOME", dir);
             File.WriteAllText(Path.Combine(dir, "settings.json"),
                 "{\"providers\":[null,null],\"options\":null}");
             var loaded = SettingsService.Load();
@@ -356,12 +351,7 @@ public partial class SelfTest
                 "settings: null provider fields normalize to empty strings");
             Assert.True(fields.Options.Context == "" && fields.Options.Preset == "" && fields.Options.Presets.Count == 0,
                 "settings: null option fields normalize to empty strings");
-        }
-        finally
-        {
-            Environment.SetEnvironmentVariable("HAKATA_HOME", previous);
-            try { Directory.Delete(dir, true); } catch (Exception) { }
-        }
+        });
     }
 
     /// <summary>One streamed run against a mock endpoint, to inspect the request the provider actually sends.</summary>
@@ -698,13 +688,9 @@ public partial class SelfTest
         Assert.True(back.SpeechPricePerMinute == 12 && back.SoundPricePerMChars == 30,
             "settings: the manual speech prices round-trip");
 
-        var dir = Path.Combine(Path.GetTempPath(), "hakata-test-" + Guid.NewGuid().ToString("n"));
-        Directory.CreateDirectory(dir);
-        File.WriteAllText(Path.Combine(dir, "settings.json"), settingsJson);
-        var previousHome = Environment.GetEnvironmentVariable("HAKATA_HOME");
-        try
+        WithTempHome(dir =>
         {
-            Environment.SetEnvironmentVariable("HAKATA_HOME", dir);
+            File.WriteAllText(Path.Combine(dir, "settings.json"), settingsJson);
             var loaded = SettingsService.Load();
             Assert.True(loaded.Theme == ThemeMode.Dark && loaded.Options.Style == Style.Literal,
                 "settings: settings.json loads from disk");
@@ -780,12 +766,7 @@ public partial class SelfTest
                 Assert.True(Directory.GetFiles(dir, "hakata-speech-*").Length == 0,
                     "speech: a playable clip is cleaned up after playback");
             }
-        }
-        finally
-        {
-            Environment.SetEnvironmentVariable("HAKATA_HOME", previousHome);
-            try { Directory.Delete(dir, true); } catch (Exception) { }
-        }
+        });
     }
 
     /// <summary>The key in settings.json is DPAPI ciphertext, and a plain key from an older file still loads.</summary>
@@ -908,18 +889,15 @@ public partial class SelfTest
     [AvaloniaFact]
     public async Task SettingsMultiProvider()
     {
-        var portA = 19700 + Random.Shared.Next(0, 100);
-        var portB = 19800 + Random.Shared.Next(0, 100);
+        var baseA = LocalPrefix().TrimEnd('/');
+        var baseB = LocalPrefix().TrimEnd('/');
         // a-one exists on both, so it is the one id the pickers have to spell out
-        using var listenerA = ModelsServer($"http://127.0.0.1:{portA}/", "[\"a-one\",\"a-two\"]");
-        using var listenerB = ModelsServer($"http://127.0.0.1:{portB}/", "[\"a-one\",\"b-one\"]");
-        var home = Path.Combine(Path.GetTempPath(), "hakata-test-" + Guid.NewGuid().ToString("n"));
-        var previousHome = Environment.GetEnvironmentVariable("HAKATA_HOME");
-        try
+        using var listenerA = ModelsServer(baseA + "/", "[\"a-one\",\"a-two\"]");
+        using var listenerB = ModelsServer(baseB + "/", "[\"a-one\",\"b-one\"]");
+        await WithTempHomeAsync(async home =>
         {
-            Environment.SetEnvironmentVariable("HAKATA_HOME", home);
             using var http = new HttpClient();
-            var settings = TwoProviderSettings($"http://127.0.0.1:{portA}", $"http://127.0.0.1:{portB}",
+            var settings = TwoProviderSettings(baseA, baseB,
                 vendorModel: "a-one", openrouterApiKey: "kb");
             var vm = new SettingsViewModel(settings, http);
             Assert.True(vm.Providers.Rows.Count == 2 && vm.Providers.Rows[0].Name == "vendor" && vm.Providers.Rows[1].Name == "openrouter",
@@ -978,25 +956,20 @@ public partial class SelfTest
             Assert.True(settings.Settings.Providers.Count == 2 && settings.Settings.Providers[1].Model == "b-one"
                   && settings.Settings.Providers[1].ApiKey == "kb",
                 "settings: the list is saved as the only provider surface");
-            Assert.True(settings.Settings.Route(QualityTier.Basic).BaseUrl == $"http://127.0.0.1:{portB}/v1"
+            Assert.True(settings.Settings.Route(QualityTier.Basic).BaseUrl == $"{baseB}/v1"
                   && settings.Settings.Route(QualityTier.Basic).Model == "b-one",
                 "settings: the saved Basic tier routes to the provider it picked");
-            Assert.True(settings.Settings.Route(QualityTier.Best).BaseUrl == $"http://127.0.0.1:{portA}/v1"
+            Assert.True(settings.Settings.Route(QualityTier.Best).BaseUrl == $"{baseA}/v1"
                   && settings.Settings.Route(QualityTier.Best).Model == "a-one",
                 "settings: an empty slot falls back to the first provider and its model");
 
             // a slot naming a provider that was removed falls back to the first row
-            settings.Settings.Providers = [new ProviderConfig { Name = "only", BaseUrl = $"http://127.0.0.1:{portA}/v1", Model = "a-one" }];
+            settings.Settings.Providers = [new ProviderConfig { Name = "only", BaseUrl = $"{baseA}/v1", Model = "a-one" }];
             var again = new SettingsViewModel(settings, http);
             again.Slots.StandardProvider = "openrouter"; // no such row any more
             again.SaveCommand.Execute(null);
             Assert.True(settings.Settings.StandardProvider == "", "settings: a stale provider name is dropped on save");
-        }
-        finally
-        {
-            Environment.SetEnvironmentVariable("HAKATA_HOME", previousHome);
-            try { Directory.Delete(home, true); } catch (Exception) { }
-        }
+        });
     }
 
     /// <summary>
@@ -1286,13 +1259,13 @@ public partial class SelfTest
     [AvaloniaFact]
     public async Task PerProviderEfforts()
     {
-        var portA = 19900 + Random.Shared.Next(0, 40);
-        var portB = 19950 + Random.Shared.Next(0, 40);
+        var baseA = LocalPrefix().TrimEnd('/');
+        var baseB = LocalPrefix().TrimEnd('/');
         // a namespaced shape: the list sits one level down, under vendor.reasoning.supported
-        using var vendor = CatalogServer($"http://127.0.0.1:{portA}/",
+        using var vendor = CatalogServer(baseA + "/",
             "{\"data\":[{\"id\":\"shared/gpt-5\",\"vendor\":{\"reasoning\":{\"supported\":[\"high\",\"medium\",\"low\"],\"default\":\"medium\"}}}]}");
         // OpenRouter's shape: reasoning.supported_efforts, highest first, plus default_effort
-        using var openrouter = CatalogServer($"http://127.0.0.1:{portB}/",
+        using var openrouter = CatalogServer(baseB + "/",
             "{\"data\":[{\"id\":\"shared/gpt-5\",\"supported_parameters\":[\"reasoning_effort\",\"include_reasoning\"],"
             + "\"reasoning\":{\"supported_efforts\":[\"max\",\"xhigh\",\"high\"],\"default_effort\":\"high\"}},"
             + "{\"id\":\"only/here\",\"reasoning\":{\"supported_efforts\":[\"minimal\"]}},"
@@ -1302,7 +1275,7 @@ public partial class SelfTest
         try
         {
             using var http = new HttpClient();
-            var settings = TwoProviderSettings($"http://127.0.0.1:{portA}", $"http://127.0.0.1:{portB}",
+            var settings = TwoProviderSettings(baseA, baseB,
                 "shared/gpt-5", "only/here");
             var vm = new SettingsViewModel(settings, http);
             vm.Providers.RefreshModelsCommand.Execute(null);
@@ -1353,51 +1326,10 @@ public partial class SelfTest
         }
     }
 
-    /// <summary>A /models endpoint answering one fixed body; every other route is a 404.</summary>
-    static HttpListener CatalogServer(string prefix, string json)
-    {
-        return StartMock(prefix, async ctx =>
-        {
-            try
-            {
-                ctx.Response.StatusCode = 404;
-                if (ctx.Request.Url?.AbsolutePath.EndsWith("/models", StringComparison.Ordinal) == true)
-                {
-                    ctx.Response.StatusCode = 200;
-                    ctx.Response.ContentType = "application/json";
-                    await ctx.Response.OutputStream.WriteAsync(Encoding.UTF8.GetBytes(json));
-                }
-            }
-            catch (Exception) { /* the client went away */ }
-            finally { ctx.Response.Close(); }
-        });
-    }
-
-    /// <summary>A /models endpoint that answers with the given ids; every other route is a 404.</summary>
-    static HttpListener ModelsServer(string prefix, string jsonIds)
-    {
-        return StartMock(prefix, async ctx =>
-        {
-            try
-            {
-                ctx.Response.StatusCode = 404; // no audio catalog on this one
-                if (ctx.Request.Url?.AbsolutePath.EndsWith("/models", StringComparison.Ordinal) == true)
-                {
-                    ctx.Response.StatusCode = 200;
-                    ctx.Response.ContentType = "application/json";
-                    await ctx.Response.OutputStream.WriteAsync(Encoding.UTF8.GetBytes("{\"data\":" + jsonIds + "}"));
-                }
-            }
-            catch (Exception) { /* the client went away */ }
-            finally { ctx.Response.Close(); }
-        });
-    }
-
     [Fact]
     public async Task ModelsListing()
     {
-        var port = 18680 + Random.Shared.Next(0, 200);
-        var prefix = $"http://127.0.0.1:{port}/";
+        var prefix = LocalPrefix();
         string? seenAuth = null;
         using var listener = new HttpListener();
         listener.Prefixes.Add(prefix);
@@ -1458,8 +1390,7 @@ public partial class SelfTest
     [AvaloniaFact]
     public async Task SettingsEffortOptions()
     {
-        var port = 19380 + Random.Shared.Next(0, 200);
-        var prefix = $"http://127.0.0.1:{port}/";
+        var prefix = LocalPrefix();
         using var listener = StartMock(prefix, async ctx =>
         {
             ctx.Response.ContentType = "application/json";
@@ -1509,8 +1440,7 @@ public partial class SelfTest
     [AvaloniaFact]
     public async Task ModelSwitcher()
     {
-        var port = 19760 + Random.Shared.Next(0, 200);
-        var prefix = $"http://127.0.0.1:{port}/";
+        var prefix = LocalPrefix();
         using var server = ModelsServer(prefix, "[{\"id\":\"model-a\"},{\"id\":\"model-b\"}]");
         await WithTempHomeAsync(async dir =>
         {
@@ -1564,8 +1494,7 @@ public partial class SelfTest
     [AvaloniaFact]
     public async Task ExtraModelsOffered()
     {
-        var port = 19900 + Random.Shared.Next(0, 90);
-        var prefix = $"http://127.0.0.1:{port}/";
+        var prefix = LocalPrefix();
         using var server = ModelsServer(prefix, "[{\"id\":\"model-a\"},{\"id\":\"model-b\"}]");
         await WithTempHomeAsync(async dir =>
         {
@@ -1623,8 +1552,7 @@ public partial class SelfTest
                 $"extra models: the switcher lists default + extras only, no /models listing ({string.Join(",", tvm.ModelChoices.Select(c => c.Id))})");
 
             // (e) the switcher never contacts the provider: a dead endpoint still lists default + extras
-            var deadPort = 19990 + Random.Shared.Next(0, 9);
-            var deadPrefix = $"http://127.0.0.1:{deadPort}/";
+            var deadPrefix = LocalPrefix();
             using var dead = StartMock(deadPrefix, async ctx =>
             {
                 try { ctx.Response.StatusCode = 404; }
@@ -1648,8 +1576,7 @@ public partial class SelfTest
     /// lands, toggling favorite acts on the entry the panes show, so the icon and the action agree.</summary>
     static async Task StarFollowsFreshRun()
     {
-        var port = 18700 + Random.Shared.Next(0, 200);
-        var prefix = $"http://127.0.0.1:{port}/";
+        var prefix = LocalPrefix();
         using var listener = new HttpListener();
         listener.Prefixes.Add(prefix);
         listener.Start();

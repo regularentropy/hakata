@@ -221,8 +221,7 @@ public partial class SelfTest
         Assert.True(ProviderUrls.SpeakUrl("https://x?token=xyz") == "https://x/v1/audio/speech",
             "override url: a query on the base is still dropped on the speak route");
 
-        var port = 18800 + Random.Shared.Next(0, 90);
-        var prefix = $"http://127.0.0.1:{port}/";
+        var prefix = LocalPrefix();
         var seen = new List<string>();
         using var listener = StartMock(prefix, ctx =>
         {

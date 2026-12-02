@@ -29,8 +29,7 @@ public partial class SelfTest : SelfTestBase
     [Fact]
     public async Task UpdateServiceCases()
     {
-        var port = 18880 + Random.Shared.Next(0, 100);
-        var prefix = $"http://127.0.0.1:{port}/";
+        var prefix = LocalPrefix();
         var bodies = new[]
         {
             "{\"tag_name\":\"v1.4.0\",\"html_url\":\"https://example.test/rel\",\"body\":\"Notes for 1.4.0\"}",
