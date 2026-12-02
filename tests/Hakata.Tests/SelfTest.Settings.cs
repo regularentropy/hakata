@@ -169,11 +169,12 @@ public partial class SelfTest
         var intTier = false;
         try { _ = JsonSerializer.Deserialize<AppSettings>("{\"Tier\":99}", AppJson.Options); } catch (JsonException) { intTier = true; }
         Assert.True(intTier, "settings: a raw int enum value is rejected instead of loading as undefined");
-        var clamped = new AppSettings { Tier = (QualityTier)99, SidebarWidth = 99999, WindowWidth = -5, WindowHeight = 0 };
+        var clamped = new AppSettings { Tier = (QualityTier)99, SidebarWidth = 99999, WindowWidth = -5, WindowHeight = 0, SettingsTab = 99 };
         SettingsService.Normalize(clamped);
         Assert.True(clamped.Tier == QualityTier.Standard && clamped.SidebarWidth == AppSettings.MaxSidebarWidth
-              && clamped.WindowWidth == 1040 && clamped.WindowHeight == 700,
-            "settings: Normalize clamps an undefined tier and out-of-range geometry");
+              && clamped.WindowWidth == 1040 && clamped.WindowHeight == 700
+              && clamped.SettingsTab == AppSettings.SettingsTabCount - 1,
+            "settings: Normalize clamps an undefined tier, out-of-range geometry and tab");
 
         Assert.True(Pricing.Cost(new TokenUsage(1_000_000, 500_000, Estimated: false, ReportedCost: 0), 10, 20) == 0,
             "pricing: a reported cost of 0 means the run was free, not billed via token*price");
@@ -202,6 +203,41 @@ public partial class SelfTest
         Assert.True(CatalogApi.PublishedPriceFor(priceCatalog, "free-model") is null, "autoprice: half-published pair ignored");
         Assert.True(CatalogApi.PublishedPriceFor(priceCatalog, "") is null
               && CatalogApi.PublishedPriceFor(priceCatalog, "unknown") is null, "autoprice: empty or unknown id yields nothing");
+    }
+
+    /// <summary>The settings dialog reopens on the tab it was last saved on (UX-IMPROVEMENTS L4);
+    /// a first run always opens on Providers, where the About tab is hidden.</summary>
+    [AvaloniaFact]
+    public async Task SettingsTabMemory()
+    {
+        using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(5) };
+        var withProvider = new SettingsService(new AppSettings
+        {
+            Providers = [new ProviderConfig { Name = "p", BaseUrl = "https://p.example/v1", Model = "m" }],
+            SettingsTab = 3,
+        });
+        var vm = new SettingsViewModel(withProvider, http);
+        Assert.True(!vm.IsFirstRun && vm.SettingsTab == 3, "settings tab: a stored tab opens the dialog on it");
+
+        var firstRun = new SettingsViewModel(new SettingsService(new AppSettings { SettingsTab = 3 }), http);
+        Assert.True(firstRun.IsFirstRun && firstRun.SettingsTab == 0,
+            "settings tab: first run always opens on Providers");
+
+        await WithTempHomeAsync(home =>
+        {
+            var svc = new SettingsService(new AppSettings
+            {
+                Providers = [new ProviderConfig { Name = "p", BaseUrl = "https://p.example/v1", Model = "m" }],
+            });
+            var saver = new SettingsViewModel(svc, http);
+            saver.SettingsTab = 5; // the Presets tab
+            var closed = false;
+            saver.CloseRequested += (_, _) => closed = true;
+            saver.SaveCommand.Execute(null);
+            Assert.True(closed && svc.Settings.SettingsTab == 5, "settings tab: Save remembers the tab the dialog closed on");
+            Assert.True(SettingsService.Load().SettingsTab == 5, "settings tab: the remembered tab survives a reload from disk");
+            return Task.CompletedTask;
+        });
     }
 
     [Fact]

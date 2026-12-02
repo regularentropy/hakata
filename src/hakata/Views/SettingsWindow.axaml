@@ -23,7 +23,7 @@
   </Window.Resources>
   <Grid RowDefinitions="*,Auto">
     <!-- six pages instead of one long scroll: the rail names what is where, the page holds the form -->
-    <TabControl Classes="nav" SelectedIndex="0">
+    <TabControl Classes="nav" SelectedIndex="{Binding SettingsTab, Mode=TwoWay}">
       <!-- ============ providers ============ -->
       <TabItem Header="Providers" Classes="nav">
         <!-- the header sits outside the scroll area: a visible list scrollbar must not cover the reload button -->

@@ -32,6 +32,7 @@ public sealed partial class SettingsViewModel : Observable
     [ObservableProperty] private bool transliterationOnSource;
     [ObservableProperty] private bool saveExtras;
     [ObservableProperty] private decimal alternativesCount;
+    [ObservableProperty] private int settingsTab;
     [ObservableProperty] private string error = "";
     [ObservableProperty] private bool isError = true;
 
@@ -103,6 +104,8 @@ public sealed partial class SettingsViewModel : Observable
         var metadata = new AppMetadata();
         About = new AboutViewModel(metadata, new UpdateService(metadata, http), settings);
         IsFirstRun = !settings.HasProvider;
+        // first run is provider setup and the About tab is hidden then, so it always opens on Providers
+        settingsTab = IsFirstRun ? 0 : Math.Clamp(settings.SettingsTab, 0, AppSettings.SettingsTabCount - 1);
         RefreshSoundVoices(); // seeds the voice picker before the catalog answers
         // no catalog fetch on open (#0081): it lagged the dialog, and the Refresh button or a
         // connection-field edit loads the pickers on demand
@@ -313,6 +316,7 @@ public sealed partial class SettingsViewModel : Observable
         settings.Options.AlternativesCount = (int)AlternativesCount;
         settings.CheckUpdatesOnLaunch = About.AutoCheck;
         settings.SidebarWidth = Math.Clamp((double)SidebarWidth, AppSettings.MinSidebarWidth, AppSettings.MaxSidebarWidth);
+        settings.SettingsTab = Math.Clamp(SettingsTab, 0, AppSettings.SettingsTabCount - 1);
         // the catalog price lands only at save time: Cancel leaves the live prices untouched.
         // SetPrices applies, saves and raises PricesChanged, which is what wakes the footer; the Save
         // below is then a second atomic write of the same file, cheaper than a second write path.
