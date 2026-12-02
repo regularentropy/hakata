@@ -94,7 +94,7 @@ public partial class SettingsWindow : Window
                 var dek = DataKeyOrLoad();
                 if (dek is null)
                 {
-                    viewModel.Error = "The history is locked — unlock it at startup first";
+                    viewModel.Say("The history is locked — unlock it at startup first");
                     return;
                 }
                 WriteKeyFile(keyPath, HistoryCrypto.MachineKeyFileBytes(dek));
@@ -107,7 +107,7 @@ public partial class SettingsWindow : Window
             var key = DataKeyOrLoad();
             if (key is null)
             {
-                viewModel.Error = "Could not read the history key";
+                viewModel.Say("Could not read the history key");
                 return;
             }
             WriteKeyFile(keyPath, Encoding.UTF8.GetBytes(HistoryCrypto.WrapPassword(key, password)));
@@ -133,7 +133,7 @@ public partial class SettingsWindow : Window
                 if (current is null) return;
                 dek = HistoryCrypto.UnwrapPassword(StoreFile.ReadAllTextCapped(keyPath, StoreFile.MaxStoreBytes), current);
             }
-            if (dek is null) { viewModel.Error = "Could not read the history key"; return; }
+            if (dek is null) { viewModel.Say("Could not read the history key"); return; }
             var password = await PasswordWindow.PromptSetAsync(this);
             if (password is null) return;
             WriteKeyFile(keyPath, Encoding.UTF8.GetBytes(HistoryCrypto.WrapPassword(dek, password)));
@@ -154,7 +154,7 @@ public partial class SettingsWindow : Window
     }
 
     /// <summary>Export writes the presets as JSON; import merges only names or ids not on file yet.
-    /// Both report through Error, this dialog's own status line.</summary>
+    /// Both report through the footer status line as confirmations — muted, not the red error.</summary>
     async void OnPresetsExport(object? sender, RoutedEventArgs e) =>
         await SafeUi.Guard(async () =>
         {
@@ -169,7 +169,7 @@ public partial class SettingsWindow : Window
             await using var stream = await file.OpenWriteAsync();
             using var writer = new StreamWriter(stream, new UTF8Encoding(false));
             await writer.WriteAsync(viewModel.Presets.ToJson());
-            viewModel.Error = $"Saved {file.Name}";
+            viewModel.Say($"Saved {file.Name}", error: false);
         });
 
     async void OnPresetsImport(object? sender, RoutedEventArgs e) =>
@@ -196,7 +196,7 @@ public partial class SettingsWindow : Window
                 text = await StoreFile.ReadAllTextCappedAsync(stream, StoreFile.MaxStoreBytes);
             }
             var added = viewModel.Presets.MergeJson(text);
-            viewModel.Error = added > 0 ? $"Added {added} preset{(added == 1 ? "" : "s")}" : "No new presets in that file";
+            viewModel.Say(added > 0 ? $"Added {added} preset{(added == 1 ? "" : "s")}" : "No new presets in that file", error: false);
         });
 
     /// <summary>Double-clicking a profile row switches to it, like Open in the startup picker.</summary>

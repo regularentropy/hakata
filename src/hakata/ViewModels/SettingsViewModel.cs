@@ -33,6 +33,15 @@ public sealed partial class SettingsViewModel : Observable
     [ObservableProperty] private bool saveExtras;
     [ObservableProperty] private decimal alternativesCount;
     [ObservableProperty] private string error = "";
+    [ObservableProperty] private bool isError = true;
+
+    /// <summary>One footer status line: red only when <paramref name="error"/> (the default — a
+    /// refusal or a failed action), muted hint color for confirmations like a saved export.</summary>
+    public void Say(string message, bool error = true)
+    {
+        Error = message;
+        IsError = error;
+    }
 
     /// <summary>The providers tab: the rows, their listings and the reload that fills the pickers.</summary>
     public ProvidersViewModel Providers { get; }
@@ -90,7 +99,7 @@ public sealed partial class SettingsViewModel : Observable
         Providers = new ProvidersViewModel(this, http, settings);
         Slots = new SlotsViewModel(this, settings);
         Profiles = new ProfilesViewModel();
-        Presets = new PresetsViewModel(settingsService, null, m => Error = m, manageOnly: true);
+        Presets = new PresetsViewModel(settingsService, null, m => Say(m), manageOnly: true);
         var metadata = new AppMetadata();
         About = new AboutViewModel(metadata, new UpdateService(metadata, http), settings);
         IsFirstRun = !settings.HasProvider;
@@ -131,7 +140,7 @@ public sealed partial class SettingsViewModel : Observable
     {
         Slots.OnCatalogsLoaded();
         RefreshSoundVoices();
-        Error = "";
+        Say("");
     }
 
     // ---- voices -----------------------------------------------------------
@@ -267,7 +276,7 @@ public sealed partial class SettingsViewModel : Observable
         var error = Validate(Providers.Rows, SpeechUrl, SoundUrl);
         if (error != null)
         {
-            Error = error;
+            Say(error);
             return;
         }
 
@@ -317,7 +326,7 @@ public sealed partial class SettingsViewModel : Observable
             // the fields above already mutated the live settings, so the app runs on the new config
             // while the disk keeps the old file: say so, and republish the header model label the
             // way a successful write does (RefreshProviderLabel after PickModel or a closed dialog)
-            Error = "Running on the new settings, but saving failed: " + ex.Message;
+            Say("Running on the new settings, but saving failed: " + ex.Message);
             LabelRefreshRequested?.Invoke();
             return;
         }
