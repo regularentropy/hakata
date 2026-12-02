@@ -1,5 +1,6 @@
 using System;
 using System.ComponentModel;
+using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using Avalonia;
@@ -101,6 +102,7 @@ public partial class MainWindow : Window, TranslateViewModel.IKeyboardHost
             outputPinned = OutputScroll.Extent.Height - OutputScroll.Viewport.Height - offset <= 24;
         };
         DragDrop.SetAllowDrop(this, true);
+        AddHandler(DragDrop.DragOverEvent, OnDragOver);
         AddHandler(DragDrop.DropEvent, OnDrop);
 
         agoTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(60) };
@@ -300,11 +302,68 @@ public partial class MainWindow : Window, TranslateViewModel.IKeyboardHost
         ViewModel.Presets.Reload(); // the Settings window's Presets tab may have added, renamed, reordered or imported presets
     }
 
-    void OnDrop(object? sender, DragEventArgs e)
+    /// <summary>One MB of text is plenty for the source box (it warns past 20 000 chars); a bigger file is refused, not loaded.</summary>
+    const long MaxDropBytes = 1024 * 1024;
+
+    /// <summary>Without a DragOver that offers an effect, Avalonia keeps the default DragEffects.None and the Drop never fires.</summary>
+    void OnDragOver(object? sender, DragEventArgs e)
     {
-        if (e.DataTransfer?.TryGetText() is not { Length: > 0 } text) return;
-        ViewModel.InputText = text;
+        e.DragEffects = e.DataTransfer is { } data && SupportsDrop(data) ? DragDropEffects.Copy : DragDropEffects.None;
         e.Handled = true;
+    }
+
+    static bool SupportsDrop(IDataTransfer data) =>
+        data.Formats.Contains(DataFormat.Text) || data.Formats.Contains(DataFormat.File);
+
+    async void OnDrop(object? sender, DragEventArgs e)
+    {
+        if (e.DataTransfer is not { } data) return;
+        if (data.TryGetText() is { Length: > 0 } text)
+        {
+            ViewModel.InputText = text;
+            InputBox.Focus();
+        }
+        else if (data.TryGetFiles() is { Length: > 0 } files)
+        {
+            await SafeUi.Guard(() => LoadDroppedFileAsync(files[0]));
+        }
+        else return;
+        e.Handled = true;
+    }
+
+    /// <summary>A dropped file loads its text into the source box, like pasting the file's contents.</summary>
+    async Task LoadDroppedFileAsync(IStorageItem item)
+    {
+        if (item is not IStorageFile file) return; // a dropped folder has no text to load
+        try
+        {
+            string text;
+            var localPath = file.TryGetLocalPath();
+            if (localPath is not null)
+                text = await StoreFile.ReadAllTextCappedAsync(localPath, MaxDropBytes);
+            else
+            {
+                await using var stream = await file.OpenReadAsync();
+                text = await StoreFile.ReadAllTextCappedAsync(stream, MaxDropBytes);
+            }
+            if (text.Length == 0)
+            {
+                ViewModel.Status = $"{file.Name} is empty";
+                return;
+            }
+            ViewModel.InputText = text;
+            InputBox.Focus();
+        }
+        catch (InvalidDataException)
+        {
+            ViewModel.IsError = true;
+            ViewModel.Status = $"{file.Name} is too large to load";
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            ViewModel.IsError = true;
+            ViewModel.Status = $"Could not read {file.Name}";
+        }
     }
 
     // ---- streaming -------------------------------------------------------
