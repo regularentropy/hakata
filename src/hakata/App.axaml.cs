@@ -167,13 +167,17 @@ public partial class App : Application
             // path below restores the two together, they never diverge
             var desktop = ApplicationLifetime as IClassicDesktopStyleApplicationLifetime;
             var oldWindow = desktop?.MainWindow;
-            if (oldWindow is not null) oldWindow.IsEnabled = false; // no input on the old window during the swap
             var oldServices = services;
-            var newServices = AppServices.Create();
             var committed = false;
             MainWindow? newWindow = null;
+            ServiceProvider? newServices = null;
             try
             {
+                // disabling the old window and building the new graph must stay inside this try:
+                // the catch below is the only rollback path, and a throw before it would leave the
+                // old window disabled with the guard and dir stuck on the new profile
+                if (oldWindow is not null) oldWindow.IsEnabled = false; // no input on the old window during the swap
+                newServices = AppServices.Create();
                 var history = newServices.GetRequiredService<History>();
                 if (history.NeedsPassword)
                 {
@@ -215,7 +219,7 @@ public partial class App : Application
                     }
                     await Task.Delay(100);
                 }
-                newServices.Dispose();
+                newServices?.Dispose();
                 try { newWindow?.Close(); } catch (Exception) { /* a window that never showed */ }
                 if (desktop is not null && !ReferenceEquals(desktop.MainWindow, oldWindow))
                     desktop.MainWindow = oldWindow;
