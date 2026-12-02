@@ -39,8 +39,7 @@ public partial class SettingsWindow : Window
         // (e.g. chmod 000) must not brick the window — the handlers re-read it under SafeUi.Guard
         var keyPath = HistoryCrypto.KeyPath(dir);
         var isPassword = false;
-        // the key file is a small header; a huge one is refused before it is read (treated as unreadable)
-        try { isPassword = File.Exists(keyPath) && HistoryCrypto.IsPasswordHeader(StoreFile.ReadAllTextCapped(keyPath, StoreFile.MaxStoreBytes)); }
+        try { isPassword = HistoryCrypto.IsPasswordKeyFile(dir); }
         catch (Exception) { }
         HistoryPasswordButton.Content = isPassword
             ? "Remove password protection"
@@ -82,7 +81,7 @@ public partial class SettingsWindow : Window
         await SafeUi.Guard(async () =>
         {
             var keyPath = HistoryCrypto.KeyPath(dir);
-            var isPassword = File.Exists(keyPath) && HistoryCrypto.IsPasswordHeader(StoreFile.ReadAllTextCapped(keyPath, StoreFile.MaxStoreBytes));
+            var isPassword = HistoryCrypto.IsPasswordKeyFile(dir);
             if (isPassword)
             {
                 if (!passwordArmed)
@@ -92,7 +91,7 @@ public partial class SettingsWindow : Window
                     return;
                 }
                 passwordArmed = false;
-                var dek = history.DataKey ?? HistoryCrypto.LoadOrCreateKey(dir);
+                var dek = DataKeyOrLoad();
                 if (dek is null)
                 {
                     viewModel.Error = "The history is locked — unlock it at startup first";
@@ -105,7 +104,7 @@ public partial class SettingsWindow : Window
             }
             var password = await PasswordWindow.PromptSetAsync(this);
             if (password is null) return;
-            var key = history.DataKey ?? HistoryCrypto.LoadOrCreateKey(dir);
+            var key = DataKeyOrLoad();
             if (key is null)
             {
                 viewModel.Error = "Could not read the history key";
@@ -125,7 +124,7 @@ public partial class SettingsWindow : Window
         await SafeUi.Guard(async () =>
         {
             var keyPath = HistoryCrypto.KeyPath(dir);
-            if (!File.Exists(keyPath) || !HistoryCrypto.IsPasswordHeader(StoreFile.ReadAllTextCapped(keyPath, StoreFile.MaxStoreBytes))) return;
+            if (!HistoryCrypto.IsPasswordKeyFile(dir)) return;
             var dek = history.DataKey;
             if (dek is null)
             {
@@ -142,6 +141,9 @@ public partial class SettingsWindow : Window
             HistoryPasswordButton.Content = "Remove password protection";
         });
     }
+
+    /// <summary>The unlocked data key, loading or creating the key file when the store is still locked; null when neither works.</summary>
+    byte[]? DataKeyOrLoad() => history.DataKey ?? HistoryCrypto.LoadOrCreateKey(dir);
 
     /// <summary>tmp + rename for history.key: a crash mid-write leaves the previous key file intact
     /// instead of an unreadable one, and the tmp is 0600 off Windows before any byte lands.</summary>

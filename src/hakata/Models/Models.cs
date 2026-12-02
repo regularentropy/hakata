@@ -60,11 +60,21 @@ public sealed class TranslationPreset : INotifyPropertyChanged
 
     public override string ToString() => Name;
 
-    void Set<T>(ref T field, T value, [CallerMemberName] string? propertyName = null)
+    void Set<T>(ref T field, T value, [CallerMemberName] string? propertyName = null) =>
+        ModelNotify.Set(this, PropertyChanged, ref field, value, propertyName);
+}
+
+/// <summary>The one INPC set idiom for the model classes: HistoryEntry is a record and cannot share a
+/// base class, so both it and TranslationPreset delegate here instead of keeping two copies.</summary>
+internal static class ModelNotify
+{
+    public static bool Set<T>(INotifyPropertyChanged sender, PropertyChangedEventHandler? handler,
+        ref T field, T value, string? name)
     {
-        if (EqualityComparer<T>.Default.Equals(field, value)) return;
+        if (EqualityComparer<T>.Default.Equals(field, value)) return false;
         field = value;
-        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
+        handler?.Invoke(sender, new PropertyChangedEventArgs(name!));
+        return true;
     }
 }
 
@@ -112,15 +122,9 @@ public sealed record HistoryEntry : INotifyPropertyChanged
     /// <summary>Bumps the relative timestamp so an open sidebar does not keep saying "just now".</summary>
     public void RaiseAgoChanged() => Notify(nameof(Ago), nameof(AgoShort));
 
-    // a record may only derive from another record, so the shared model base cannot hold this: the
-    // same idiom as TranslationPreset's Set, kept here in three lines instead of at every enum call site
-    bool Set<T>(ref T field, T value, [CallerMemberName] string? name = null)
-    {
-        if (EqualityComparer<T>.Default.Equals(field, value)) return false;
-        field = value;
-        Notify(name!);
-        return true;
-    }
+    // a record may only derive from another record, so the set idiom lives in ModelNotify, not a base
+    bool Set<T>(ref T field, T value, [CallerMemberName] string? name = null) =>
+        ModelNotify.Set(this, PropertyChanged, ref field, value, name);
 
     void Notify(params string[] names)
     {
@@ -204,7 +208,7 @@ public sealed record HistoryEntry : INotifyPropertyChanged
     {
         get
         {
-            var tokens = $"↑{PromptTokens} ↓{CompletionTokens} tokens" + (UsageEstimated ? " (approx.)" : "");
+            var tokens = TokenUsage.TokensText(PromptTokens, CompletionTokens, UsageEstimated);
             return Cost > 0 ? tokens + " · " + Pricing.CostLabel(Cost) : tokens;
         }
     }
@@ -278,11 +282,14 @@ public sealed record TokenUsage(int PromptTokens, int CompletionTokens, bool Est
 
     public string Label(double inputPricePerMTok, double outputPricePerMTok)
     {
-        var tokens = $"↑{PromptTokens} ↓{CompletionTokens} tokens";
-        if (Estimated) tokens += " (approx.)";
+        var tokens = TokensText(PromptTokens, CompletionTokens, Estimated);
         var cost = Pricing.Cost(this, inputPricePerMTok, outputPricePerMTok);
         return cost is > 0 ? tokens + " · " + Pricing.CostLabel(cost.Value) : tokens;
     }
+
+    /// <summary>"↑123 ↓456 tokens" with the approx marker — the one format the footer and the sidebar share.</summary>
+    public static string TokensText(int promptTokens, int completionTokens, bool estimated) =>
+        $"↑{promptTokens} ↓{completionTokens} tokens" + (estimated ? " (approx.)" : "");
 }
 
 /// <summary>What the request and the response cost: the cost the provider reported when it gave one, else the prices the user entered.</summary>

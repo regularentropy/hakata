@@ -175,7 +175,7 @@ public sealed partial class OpenAiCompatibleProvider(HttpClient http, AppSetting
         [EnumeratorCancellation] CancellationToken ct, Action<TokenUsage>? onUsage = null, Action<bool>? onCut = null)
     {
         using var req = Request(route, system, user, temperature, stream: true);
-        using var res = await http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
+        using var res = await ProviderHttp.SendAsync(http, req, ct);
         await ProviderHttp.EnsureOk(res, ct);
 
         var finish = "";
@@ -202,7 +202,7 @@ public sealed partial class OpenAiCompatibleProvider(HttpClient http, AppSetting
         CancellationToken ct, Action<TokenUsage>? onUsage = null)
     {
         using var req = Request(route, system, user, temperature, stream: false);
-        using var res = await http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
+        using var res = await ProviderHttp.SendAsync(http, req, ct);
         await ProviderHttp.EnsureOk(res, ct);
         var body = await ProviderHttp.ReadTextCappedAsync(res.Content, ProviderHttp.MaxBody, ct);
         JsonDocument doc;
@@ -260,7 +260,7 @@ public sealed partial class OpenAiCompatibleProvider(HttpClient http, AppSetting
         };
         var req = new HttpRequestMessage(HttpMethod.Post, ProviderUrls.Endpoint(route.BaseUrl));
         ProviderHttp.WithAuth(req, route.ApiKey);
-        req.Content = new StringContent(JsonSerializer.Serialize(payload, ProviderHttp.JsonOpts), Encoding.UTF8, "application/json");
+        req.Content = ProviderHttp.JsonContent(payload);
         return req;
     }
 }

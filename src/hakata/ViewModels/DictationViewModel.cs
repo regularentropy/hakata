@@ -131,9 +131,7 @@ public sealed partial class DictationViewModel : Observable
         catch (HttpRequestException ex) when (ex.Message.StartsWith("404", StringComparison.Ordinal))
         {
             setError(true);
-            var url = string.IsNullOrWhiteSpace(settings.SpeechUrl)
-                ? ProviderUrls.AudioUrl(settings.SpeechRoute.BaseUrl)
-                : ProviderUrls.OverrideUrl(settings.SpeechUrl);
+            var url = ProviderUrls.OrOverride(settings.SpeechUrl, ProviderUrls.AudioUrl(settings.SpeechRoute.BaseUrl));
             // the provider answered: it just has no transcription route there, so name it and point at the fix
             status($"No transcription endpoint at {url} — set one under Settings → Speech to text.");
         }

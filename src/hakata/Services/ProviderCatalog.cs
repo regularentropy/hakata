@@ -37,14 +37,8 @@ public static class CatalogApi
     }
 
     /// <summary>The shared GET of every catalog route: auth header, status check, parse.</summary>
-    static async Task<List<ModelListing>> GetCatalogAsync(HttpClient http, string url, string? apiKey, CancellationToken ct)
-    {
-        using var req = new HttpRequestMessage(HttpMethod.Get, url);
-        ProviderHttp.WithAuth(req, apiKey);
-        using var res = await http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
-        await ProviderHttp.EnsureOk(res, ct);
-        return ParseCatalog(await ProviderHttp.ReadTextCappedAsync(res.Content, ProviderHttp.MaxBody, ct));
-    }
+    static async Task<List<ModelListing>> GetCatalogAsync(HttpClient http, string url, string? apiKey, CancellationToken ct) =>
+        ParseCatalog(await ProviderHttp.GetTextAsync(http, url, apiKey, ct));
 
     /// <summary>
     /// The /models listing with the per-token prices some providers (OpenRouter and friends) publish.

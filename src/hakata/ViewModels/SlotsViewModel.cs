@@ -429,9 +429,10 @@ public sealed partial class SlotsViewModel : Observable
     /// <summary>Rebuilds the slot pickers from the fresh listings, then the slot labels.</summary>
     void RefreshSlotModels()
     {
-        ProvidersViewModel.Fill(BasicModels, owner.Providers.Labels(owner.Providers.ChatIds));
-        ProvidersViewModel.Fill(StandardModels, owner.Providers.Labels(owner.Providers.ChatIds));
-        ProvidersViewModel.Fill(BestModels, owner.Providers.Labels(owner.Providers.ChatIds));
+        // the three chat tiers share the chat ids, speech and sound have their own
+        var chatIds = owner.Providers.Labels(owner.Providers.ChatIds).ToList();
+        foreach (var picker in new[] { BasicModels, StandardModels, BestModels })
+            ProvidersViewModel.Fill(picker, chatIds);
         ProvidersViewModel.Fill(SpeechModels, owner.Providers.Labels(owner.Providers.SpeechIds));
         ProvidersViewModel.Fill(SoundModels, owner.Providers.Labels(owner.Providers.SoundIds));
 

@@ -31,19 +31,19 @@ public sealed partial class OpenAiCompatibleProvider
     {
         var route = settings.SpeechRoute;
         // a chat-only surface has no transcription route at all, so the user can name the endpoint instead
-        var url = string.IsNullOrWhiteSpace(settings.SpeechUrl) ? ProviderUrls.AudioUrl(route.BaseUrl) : ProviderUrls.OverrideUrl(settings.SpeechUrl);
+        var url = ProviderUrls.OrOverride(settings.SpeechUrl, ProviderUrls.AudioUrl(route.BaseUrl));
         var model = settings.EffectiveSpeechModel;
 
         double reported;
         string text;
-        using (var upload = await PostAsync(url, WavForm(wav, model), route.ApiKey, ct))
+        using (var upload = await ProviderHttp.PostAsync(http, url, WavForm(wav, model), route.ApiKey, ct))
         {
             // 400/404/415: the route is there but wants base64 audio in a JSON body instead of a file part
             // (some surfaces take {audio: data-uri, model}, OpenRouter {input_audio}); OpenAI, Groq and local
             // servers take the multipart form and answer 200 straight away
             if (upload.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.NotFound or HttpStatusCode.UnsupportedMediaType)
             {
-                using var json = await PostAsync(url, WavJson(wav, model), route.ApiKey, ct);
+                using var json = await ProviderHttp.PostAsync(http, url, WavJson(wav, model), route.ApiKey, ct);
                 (text, reported) = await TranscriptAsync(json, ct);
             }
             else
@@ -60,13 +60,6 @@ public sealed partial class OpenAiCompatibleProvider
         return text;
     }
 
-    async Task<HttpResponseMessage> PostAsync(string url, HttpContent content, string apiKey, CancellationToken ct)
-    {
-        using var req = new HttpRequestMessage(HttpMethod.Post, url) { Content = content };
-        ProviderHttp.WithAuth(req, apiKey);
-        return await http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
-    }
-
     static HttpContent WavForm(byte[] wav, string model)
     {
         var form = new MultipartFormDataContent();
@@ -80,7 +73,7 @@ public sealed partial class OpenAiCompatibleProvider
     static HttpContent WavJson(byte[] wav, string model)
     {
         var payload = new { model, audio = "data:audio/wav;base64," + Convert.ToBase64String(wav) };
-        return new StringContent(JsonSerializer.Serialize(payload, ProviderHttp.JsonOpts), Encoding.UTF8, "application/json");
+        return ProviderHttp.JsonContent(payload);
     }
 
     static async Task<(string Text, double ReportedCost)> TranscriptAsync(HttpResponseMessage res, CancellationToken ct)
@@ -144,7 +137,7 @@ public sealed partial class OpenAiCompatibleProvider
     {
         var route = settings.SoundRoute;
         // a chat-only surface has no speech route at all, so the user can name the endpoint instead
-        var url = string.IsNullOrWhiteSpace(settings.SoundUrl) ? ProviderUrls.SpeakUrl(route.BaseUrl) : ProviderUrls.OverrideUrl(settings.SoundUrl);
+        var url = ProviderUrls.OrOverride(settings.SoundUrl, ProviderUrls.SpeakUrl(route.BaseUrl));
         // no response_format on purpose: the provider then answers in a format its model supports, and the
         // response says which one (a wav-only model asked for mp3 just fails)
         var payload = new
@@ -153,7 +146,7 @@ public sealed partial class OpenAiCompatibleProvider
             input = text,
             voice = settings.EffectiveSoundVoice,
         };
-        using var res = await PostAsync(url, new StringContent(JsonSerializer.Serialize(payload, ProviderHttp.JsonOpts), Encoding.UTF8, "application/json"), route.ApiKey, ct);
+        using var res = await ProviderHttp.PostAsync(http, url, ProviderHttp.JsonContent(payload), route.ApiKey, ct);
         await ProviderHttp.EnsureOk(res, ct);
         var mime = res.Content.Headers.ContentType?.MediaType ?? "audio/mpeg";
         var body = await ProviderHttp.ReadBytesCappedAsync(res.Content, MaxSpeechBytes, ct);

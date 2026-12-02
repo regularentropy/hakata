@@ -40,6 +40,32 @@ internal static class ProviderHttp
         if (key.Length > 0) req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
     }
 
+    /// <summary>A JSON request body: null fields are dropped, the encoding is always UTF-8.</summary>
+    internal static StringContent JsonContent(object payload) =>
+        new(JsonSerializer.Serialize(payload, JsonOpts), Encoding.UTF8, "application/json");
+
+    /// <summary>Sends a request and returns once the headers are in; the body is read by the caller.</summary>
+    internal static Task<HttpResponseMessage> SendAsync(HttpClient http, HttpRequestMessage req, CancellationToken ct) =>
+        http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
+
+    /// <summary>A POST with a body and the bearer key: the one send every provider route uses.</summary>
+    internal static async Task<HttpResponseMessage> PostAsync(HttpClient http, string url, HttpContent content, string? apiKey, CancellationToken ct)
+    {
+        using var req = new HttpRequestMessage(HttpMethod.Post, url) { Content = content };
+        WithAuth(req, apiKey);
+        return await SendAsync(http, req, ct);
+    }
+
+    /// <summary>A GET whose body is read as capped text: the shared catalog fetch (auth, status check included).</summary>
+    internal static async Task<string> GetTextAsync(HttpClient http, string url, string? apiKey, CancellationToken ct)
+    {
+        using var req = new HttpRequestMessage(HttpMethod.Get, url);
+        WithAuth(req, apiKey);
+        using var res = await SendAsync(http, req, ct);
+        await EnsureOk(res, ct);
+        return await ReadTextCappedAsync(res.Content, MaxBody, ct);
+    }
+
     internal static async Task EnsureOk(HttpResponseMessage res, CancellationToken ct)
     {
         if (res.IsSuccessStatusCode) return;

@@ -159,8 +159,7 @@ public sealed class History : IDisposable
     bool KeyFileIsPassword() =>
         HistoryCrypto.ReadKey(dir).Kind == HistoryCrypto.KeyKind.Password;
 
-    byte[]? ResolveKey() =>
-        dataKey ?? (HistoryCrypto.ReadKey(dir) is { Kind: HistoryCrypto.KeyKind.Machine, Dek: { } d } ? d : null);
+    byte[]? ResolveKey() => dataKey ?? HistoryCrypto.LoadKey(dir);
 
     /// <summary>Creates the owner-only .tmp scratch subdir and returns it. In env-home dir mode the
     /// profile dir itself keeps the user's mode (RestrictDir skips the env root), so the plaintext

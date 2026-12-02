@@ -79,6 +79,10 @@ public static class ProviderUrls
     /// on-path proxy would log it.</summary>
     internal static string OverrideUrl(string url) => StripQuery(url.Trim());
 
+    /// <summary>The endpoint a route sends to: the settings-named override when one is set, else the derived one.</summary>
+    internal static string OrOverride(string? urlOverride, string derivedUrl) =>
+        string.IsNullOrWhiteSpace(urlOverride) ? derivedUrl : OverrideUrl(urlOverride);
+
     /// <summary>Speech-to-text endpoint beside the chat surface; a bare host gets the OpenAI-style /v1 prefix.</summary>
     public static string AudioUrl(string baseUrl) => AudioBase(baseUrl) + "/audio/transcriptions";
 
