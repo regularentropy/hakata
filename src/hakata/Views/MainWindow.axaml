@@ -459,10 +459,11 @@
                               Classes="paneAction" Command="{Binding History.ToggleFavoriteCommand}"
                               IsEnabled="{Binding History.CanAct}" ToolTip.Tip="{Binding History.FavoriteText}"
                               AutomationProperties.Name="Favorite this translation"/>
-                <c:IconButton x:Name="SpeakButton" Icon="{Binding Speak.SoundIcon}" Classes="paneAction"
-                              Command="{Binding Speak.ToggleCommand}" IsEnabled="{Binding ExtrasEnabled}"
-                              ToolTip.Tip="{Binding Speak.SoundTip}"
-                              AutomationProperties.Name="Read the translation aloud"/>
+ <c:IconButton x:Name="SpeakButton" Icon="{Binding Speak.SoundIcon}" Classes="paneAction"
+ Command="{Binding Speak.ToggleCommand}" IsEnabled="{Binding ExtrasEnabled}"
+ ToolTip.Tip="{Binding Speak.SoundTip}"
+ AutomationProperties.Name="Read the translation aloud"
+ AutomationProperties.HelpText="Ctrl+click renders the translation again instead of replaying the cached clip"/>
                 <c:IconButton x:Name="ExportSoundButton" Icon="Download" Classes="paneAction"
                               Click="OnExportSound" IsEnabled="{Binding ExtrasEnabled}"
                               ToolTip.Tip="Save the spoken translation as an audio file"
