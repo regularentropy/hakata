@@ -29,6 +29,7 @@ public partial class MainWindow : Window, TranslateViewModel.IKeyboardHost
     IClipboard? TranslateViewModel.IKeyboardHost.GetClipboard() => Clipboard;
     readonly DispatcherTimer agoTimer;
     readonly DispatcherTimer disarmTimer;
+    readonly DispatcherTimer recordingTimer;
     bool outputPinned = true;
     double lastOutputOffset;
     double sidebarMinWidth;
@@ -109,6 +110,11 @@ public partial class MainWindow : Window, TranslateViewModel.IKeyboardHost
         agoTimer.Tick += (_, _) => ViewModel.History.RefreshAgo();
         agoTimer.Start();
 
+        // while a dictation take is rolling, the status line counts it up once a second
+        recordingTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        recordingTimer.Tick += (_, _) => ViewModel.Dictation.TickRecording();
+        recordingTimer.Start();
+
         // A destructive button that was clicked once stays armed for a few seconds, then disarms.
         disarmTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(4) };
         disarmTimer.Tick += (_, _) =>
@@ -135,7 +141,7 @@ public partial class MainWindow : Window, TranslateViewModel.IKeyboardHost
         };
 
         // a closed window (hot profile swap replaces it) must not leave its timers ticking
-        Closed += (_, _) => { agoTimer.Stop(); disarmTimer.Stop(); };
+        Closed += (_, _) => { agoTimer.Stop(); disarmTimer.Stop(); recordingTimer.Stop(); };
     }
 
     void RestartDisarmTimer()

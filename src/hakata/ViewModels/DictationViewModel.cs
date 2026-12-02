@@ -46,6 +46,7 @@ public sealed partial class DictationViewModel : Observable
     [ObservableProperty] private bool isRecording;
     [ObservableProperty] private bool isTranscribing;
     CancellationTokenSource? cts;
+    DateTimeOffset recordingStarted;
 
     public MaterialIconKind MicIcon => IsRecording ? MaterialIconKind.Stop
         : IsTranscribing ? MaterialIconKind.CloudUpload
@@ -83,6 +84,7 @@ public sealed partial class DictationViewModel : Observable
         {
             recorder.Start();
             setError(false);
+            recordingStarted = DateTimeOffset.UtcNow;
             IsRecording = true;
             status("Recording — press Stop to transcribe");
         }
@@ -155,6 +157,14 @@ public sealed partial class DictationViewModel : Observable
         {
             IsTranscribing = false;
         }
+    }
+
+    /// <summary>Called once a second by the window's timer so the status line shows how long the take has been rolling.</summary>
+    public void TickRecording()
+    {
+        if (!IsRecording) return;
+        var elapsed = DateTimeOffset.UtcNow - recordingStarted;
+        status($"Recording — {elapsed:m\\:ss} — press Stop to transcribe");
     }
 
     /// <summary>Esc while recording drops the take: the user asked to stop, not to upload.</summary>

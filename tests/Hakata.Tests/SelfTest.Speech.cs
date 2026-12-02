@@ -261,6 +261,10 @@ public partial class SelfTest
             vm.InputText = "Schon getippt:";
             await vm.Dictation.ToggleMicCommand.ExecuteAsync(null);
             Assert.True(vm.Dictation.IsRecording && vm.Dictation.MicLabel == "Stop", "dictation: the first press starts recording");
+            vm.Dictation.TickRecording();
+            Assert.True(vm.Status.StartsWith("Recording — 0:0", StringComparison.Ordinal) &&
+                        vm.Status.EndsWith("— press Stop to transcribe", StringComparison.Ordinal),
+                $"dictation: the status line counts the take up ('{vm.Status}')");
             await vm.Dictation.ToggleMicCommand.ExecuteAsync(null);
             Assert.True(!vm.Dictation.IsRecording, "dictation: the second press stops recording");
             Assert.True(vm.InputText == "Schon getippt: Hallo Welt", $"dictation: the transcript extends the source box ('{vm.InputText}')");
