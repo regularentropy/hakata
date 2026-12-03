@@ -75,6 +75,10 @@ public partial class MainWindow : Window, TranslateViewModel.IKeyboardHost
         // Ctrl+click on the sound button re-renders the clip; tunnelled so the button never sees the
         // press and does not also run its plain command
         SpeakButton.AddHandler(PointerPressedEvent, OnSpeakForcePressed, RoutingStrategies.Tunnel);
+        // the status line is a link while an error names a settings tab; handledEventsToo because
+        // SelectableTextBlock marks the press handled for text selection, which would swallow a
+        // plain PointerPressed attribute handler
+        Status.AddHandler(PointerPressedEvent, OnStatusPressed, RoutingStrategies.Tunnel, handledEventsToo: true);
         Opened += (_, _) =>
         {
             RestorePosition();
@@ -264,7 +268,7 @@ public partial class MainWindow : Window, TranslateViewModel.IKeyboardHost
         await SafeUi.Guard(() => ViewModel.CopyTextAsync(alt.Text));
     }
 
-    async void OnSettings(object? sender, RoutedEventArgs e) => await SafeUi.Guard(OpenSettingsAsync);
+    async void OnSettings(object? sender, RoutedEventArgs e) => await SafeUi.Guard(() => OpenSettingsAsync());
 
     /// <summary>Opening the model menu rebuilds it from the user-added models (default + extras) — no network.</summary>
     void OnModelButtonClick(object? sender, RoutedEventArgs e) => _ = ViewModel.LoadModelMenuAsync();
@@ -306,12 +310,24 @@ public partial class MainWindow : Window, TranslateViewModel.IKeyboardHost
         ViewModel.Status = $"Saved {file.Name}";
     }
 
-    async Task OpenSettingsAsync()
+    async Task OpenSettingsAsync(int? tab = null)
     {
-        await services.GetRequiredService<SettingsWindow>().ShowDialog(this);
+        var window = services.GetRequiredService<SettingsWindow>();
+        // a status-link click opens the dialog on the tab the error names
+        if (tab is { } t && window.DataContext is SettingsViewModel vm) vm.SettingsTab = t;
+        await window.ShowDialog(this);
         ViewModel.Chrome.SidebarWidth = settingsService.Settings.SidebarWidth; // a width reset in Display applies at once
         ViewModel.RefreshProviderLabel();
         ViewModel.Presets.Reload(); // the Settings window's Presets tab may have added, renamed, reordered or imported presets
+    }
+
+    /// <summary>The status line is a link while the current error names a settings tab: the click
+    /// opens Settings there instead of selecting the status text.</summary>
+    async void OnStatusPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (!ViewModel.HasStatusSettingsTab) return;
+        e.Handled = true;
+        await SafeUi.Guard(() => OpenSettingsAsync(ViewModel.StatusSettingsTab));
     }
 
     /// <summary>One MB of text is plenty for the source box (it warns past 20 000 chars); a bigger file is refused, not loaded.</summary>

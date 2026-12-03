@@ -41,6 +41,21 @@ internal static class ProviderErrors
         catch (Exception) { return null; }
     }
 
+    // tab indexes of the TabControl in SettingsWindow.axaml (About is hidden on first run but keeps its index)
+    internal const int ProvidersTab = 0, ModelsTab = 1, SpeechTab = 2;
+
+    /// <summary>The Settings tab that fixes this failure, or null when no settings change helps.</summary>
+    internal static int? SettingsTabFor(Exception ex) => ex switch
+    {
+        HttpRequestException { StatusCode: HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden } => ProvidersTab,
+        HttpRequestException { StatusCode: HttpStatusCode.NotFound } => ProvidersTab,
+        HttpRequestException { StatusCode: HttpStatusCode.TooManyRequests } => ModelsTab,
+        HttpRequestException { StatusCode: { } code } when (int)code >= 500 => null,
+        HttpRequestException { StatusCode: not null } => ProvidersTab,
+        HttpRequestException { InnerException: not null } => ProvidersTab,
+        _ => null,
+    };
+
     static string Host(string url) =>
         Uri.TryCreate(url, UriKind.Absolute, out var uri) && uri.Host.Length > 0 ? uri.Host : Clip(url);
 

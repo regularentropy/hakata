@@ -368,6 +368,11 @@
         <Style Selector="SelectableTextBlock.status.error">
             <Setter Property="Foreground" Value="{DynamicResource Danger}"/>
         </Style>
+        <!-- the status line turns into a link when the error names a settings tab to open -->
+        <Style Selector="SelectableTextBlock.statusLink">
+            <Setter Property="TextDecorations" Value="Underline"/>
+            <Setter Property="Cursor" Value="Hand"/>
+        </Style>
         <!-- an edited source leaves the previous result visibly stale until the next run -->
         <Style Selector="StackPanel.stale">
             <Setter Property="Opacity" Value="0.55"/>

@@ -1,0 +1,16 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="Hakata.Views.ConfirmWindow"
+        Title="Confirm"
+        Classes="dialog">
+  <Border Classes="card page dialog">
+    <StackPanel Classes="dialog">
+      <TextBlock x:Name="TitleText" Classes="title"/>
+      <TextBlock x:Name="MessageText" Classes="small" Foreground="{DynamicResource TextMuted}" TextWrapping="Wrap"/>
+      <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+        <Button x:Name="CancelButton" Content="Cancel" Click="OnCancel" Classes="dialogAction" IsCancel="True"/>
+        <Button x:Name="OkButton" Content="Confirm" Click="OnOk" Classes="dialogPrimary" IsDefault="True"/>
+      </StackPanel>
+    </StackPanel>
+  </Border>
+</Window>

@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -23,6 +24,9 @@ public partial class SettingsWindow : Window
     // key-file operations belong to the profile it was opened for
     readonly string dir = AppSettings.Dir;
     bool passwordArmed;
+    // set when the close comes from the Save/Cancel buttons (CloseRequested) or from an answered
+    // discard prompt, so the Closing handler below never re-asks for those
+    bool closeConfirmed;
 
     public SettingsWindow() : this(new SettingsViewModel(new SettingsService(new AppSettings())), new History()) { }
 
@@ -32,7 +36,16 @@ public partial class SettingsWindow : Window
         this.history = history;
         InitializeComponent();
         DataContext = viewModel;
-        viewModel.CloseRequested += (_, _) => Close();
+        viewModel.CloseRequested += (_, _) => { closeConfirmed = true; Close(); };
+        // closing via the window chrome with unsaved edits asks first; a profile hot-swap closes
+        // this window as part of the swap and must not block on a prompt
+        Closing += (_, e) =>
+        {
+            if (closeConfirmed || !viewModel.IsDirty) return;
+            if (Application.Current is App { IsSwitching: true }) return;
+            e.Cancel = true;
+            _ = SafeUi.Guard(ConfirmDiscardAsync);
+        };
         // closing abandons the view model; its pending probe must not keep running past the dialog
         Closed += (_, _) => viewModel.Providers.CancelPending();
         // the button labels the current protection state of the key file; an unreadable key file
@@ -71,6 +84,18 @@ public partial class SettingsWindow : Window
 
         // first run: the empty provider row is there to be typed into, so put the caret in it
         if (viewModel.IsFirstRun) Opened += (_, _) => FirstProviderField()?.Focus();
+    }
+
+    /// <summary>The X was clicked with unsaved edits: offer to discard them, then close for real.</summary>
+    async Task ConfirmDiscardAsync()
+    {
+        var discard = await ConfirmWindow.AskAsync(this, "Discard changes?",
+            "Settings were edited but not saved. Close without saving?", "Discard");
+        if (discard)
+        {
+            closeConfirmed = true;
+            Close();
+        }
     }
 
     /// <summary>Set wraps the existing data key with a password (the stored translations are not

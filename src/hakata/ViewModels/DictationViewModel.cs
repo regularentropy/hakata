@@ -27,10 +27,11 @@ public sealed partial class DictationViewModel : Observable
     readonly Action<string> appendToInput;
     readonly Action<double> addCost;
     readonly Action<string?>? statusDetail;
+    readonly Action<int?>? settingsTab;
 
     public DictationViewModel(IAudioRecorder recorder, ISpeechProvider provider, TranslationCoordinator coordinator,
         AppSettings settings, Action<string> status, Action<bool> setError, Action<string> appendToInput, Action<double> addCost,
-        Action<string?>? statusDetail = null)
+        Action<string?>? statusDetail = null, Action<int?>? settingsTab = null)
     {
         this.recorder = recorder;
         this.provider = provider;
@@ -41,6 +42,7 @@ public sealed partial class DictationViewModel : Observable
         this.appendToInput = appendToInput;
         this.addCost = addCost;
         this.statusDetail = statusDetail;
+        this.settingsTab = settingsTab;
     }
 
     [ObservableProperty] private bool isRecording;
@@ -145,6 +147,7 @@ public sealed partial class DictationViewModel : Observable
             // the provider answered: it just has no transcription route there, so name it and point at the fix
             status($"No transcription endpoint at {RequestUrl()} — set one under Settings → Speech to text.");
             statusDetail?.Invoke(ex.Message);
+            settingsTab?.Invoke(ProviderErrors.SpeechTab);
         }
         catch (Exception ex)
         {
@@ -152,6 +155,7 @@ public sealed partial class DictationViewModel : Observable
             // a status line that names the fix; the raw provider detail stays on the tooltip
             status(ProviderErrors.StatusMessage(ex, "Transcription", RequestUrl()));
             statusDetail?.Invoke(ex.Message);
+            settingsTab?.Invoke(ProviderErrors.SettingsTabFor(ex));
         }
         finally
         {

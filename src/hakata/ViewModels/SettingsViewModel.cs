@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.ComponentModel;
 using System.Linq;
 using System.Net.Http;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -35,6 +36,51 @@ public sealed partial class SettingsViewModel : Observable
     [ObservableProperty] private int settingsTab;
     [ObservableProperty] private string error = "";
     [ObservableProperty] private bool isError = true;
+    [ObservableProperty] private bool isDirty;
+
+    /// <summary>The Save button says there is something to lose: any persisted field was edited
+    /// since the dialog opened or the last successful Save.</summary>
+    public string SaveText => IsDirty ? "Save (unsaved changes)  Enter" : "Save  Enter";
+
+    partial void OnIsDirtyChanged(bool value) => OnPropertyChanged(nameof(SaveText));
+
+    /// <summary>True while the dialog's fields are being loaded or rebuilt from a catalog answer,
+    /// so those writes never mark the dialog dirty.</summary>
+    bool loading;
+
+    // the persisted fields of this VM; Error/IsError/IsDirty/SettingsTab and the URL hints are not edits
+    static readonly HashSet<string> EditableProperties = new(StringComparer.Ordinal)
+    {
+        nameof(SpeechUrl), nameof(SoundVoice), nameof(SoundUrl), nameof(SpeechPricePerMinute),
+        nameof(SoundPricePerMChars), nameof(CacheSound), nameof(SoundCacheEntries), nameof(Transliteration),
+        nameof(TransliterationMaxChars), nameof(SidebarWidth), nameof(TransliterationOnSource),
+        nameof(SaveExtras), nameof(AlternativesCount),
+    };
+
+    // the persisted slot pickers on the Models tab (EffortHint and friends are computed, not edits)
+    static readonly HashSet<string> EditableSlotProperties = new(StringComparer.Ordinal)
+    {
+        nameof(SlotsViewModel.BasicModel), nameof(SlotsViewModel.StandardModel), nameof(SlotsViewModel.BestModel),
+        nameof(SlotsViewModel.BasicProvider), nameof(SlotsViewModel.StandardProvider), nameof(SlotsViewModel.BestProvider),
+        nameof(SlotsViewModel.SpeechProvider), nameof(SlotsViewModel.SoundProvider),
+        nameof(SlotsViewModel.SpeechModel), nameof(SlotsViewModel.SoundModel),
+        nameof(SlotsViewModel.ReasoningEffort), nameof(SlotsViewModel.BasicEffort),
+        nameof(SlotsViewModel.StandardEffort), nameof(SlotsViewModel.BestEffort),
+    };
+
+    /// <summary>Any edit to a persisted field marks the dialog dirty until a successful Save.</summary>
+    protected override void OnPropertyChanged(PropertyChangedEventArgs e)
+    {
+        base.OnPropertyChanged(e);
+        if (!loading && e.PropertyName is { } name && EditableProperties.Contains(name))
+            IsDirty = true;
+    }
+
+    /// <summary>Provider-row edits arrive through these callbacks; catalog answers do not.</summary>
+    void MarkDirty()
+    {
+        if (!loading) IsDirty = true;
+    }
 
     /// <summary>One footer status line: red only when <paramref name="error"/> (the default — a
     /// refusal or a failed action), muted hint color for confirmations like a saved export.</summary>
@@ -82,6 +128,7 @@ public sealed partial class SettingsViewModel : Observable
 
     public SettingsViewModel(SettingsService settingsService, HttpClient http)
     {
+        loading = true;
         this.settingsService = settingsService;
         var settings = settingsService.Settings;
         speechUrl = settings.SpeechUrl;
@@ -106,43 +153,60 @@ public sealed partial class SettingsViewModel : Observable
         IsFirstRun = !settings.HasProvider;
         // first run is provider setup and the About tab is hidden then, so it always opens on Providers
         settingsTab = IsFirstRun ? 0 : Math.Clamp(settings.SettingsTab, 0, AppSettings.SettingsTabCount - 1);
+        // slot picker and update-toggle edits mark the dialog dirty; profiles and presets act and
+        // persist immediately, so they never do
+        Slots.PropertyChanged += (_, e) =>
+        {
+            if (!loading && e.PropertyName is { } n && EditableSlotProperties.Contains(n)) IsDirty = true;
+        };
+        About.PropertyChanged += (_, e) =>
+        {
+            if (!loading && e.PropertyName == nameof(AboutViewModel.AutoCheck)) IsDirty = true;
+        };
         RefreshSoundVoices(); // seeds the voice picker before the catalog answers
         // no catalog fetch on open (#0081): it lagged the dialog, and the Refresh button or a
         // connection-field edit loads the pickers on demand
+        loading = false;
     }
 
     // ---- callbacks from the providers tab ---------------------------------
 
     /// <summary>A row was added or removed: the pickers and effort lists read the list.</summary>
-    internal void OnProvidersChanged() => Slots.OnProvidersChanged();
+    internal void OnProvidersChanged() { MarkDirty(); Slots.OnProvidersChanged(); }
 
     /// <summary>A row's extra-models line changed: the pickers widen, the slot labels follow.</summary>
-    internal void OnExtraModelsChanged() => Slots.OnExtraModelsChanged();
+    internal void OnExtraModelsChanged() { MarkDirty(); Slots.OnExtraModelsChanged(); }
 
     /// <summary>A row was renamed: the slots store names, so the rename carries them.</summary>
-    internal void OnProviderRenamed(string? oldName, string? newName) => Slots.OnProviderRenamed(oldName, newName);
+    internal void OnProviderRenamed(string? oldName, string? newName) { MarkDirty(); Slots.OnProviderRenamed(oldName, newName); }
 
     /// <summary>The speech provider changed: the speech URL hint names the new endpoint.</summary>
-    internal void OnSpeechProviderChanged() => OnPropertyChanged(nameof(SpeechUrlHint));
+    internal void OnSpeechProviderChanged() { MarkDirty(); OnPropertyChanged(nameof(SpeechUrlHint)); }
 
     /// <summary>The sound provider changed: the sound URL hint names the new endpoint.</summary>
-    internal void OnSoundProviderChanged() => OnPropertyChanged(nameof(SoundUrlHint));
+    internal void OnSoundProviderChanged() { MarkDirty(); OnPropertyChanged(nameof(SoundUrlHint)); }
 
     /// <summary>A connection field changed: the speech URL hints name the provider's endpoint.</summary>
     internal void OnConnectionChanged()
     {
+        MarkDirty();
         OnPropertyChanged(nameof(SpeechUrlHint));
         OnPropertyChanged(nameof(SoundUrlHint));
     }
 
     /// <summary>A row's default model changed: the efforts and prices read the model a slot sends to.</summary>
-    internal void OnDefaultModelChanged() => Slots.OnDefaultModelChanged();
+    internal void OnDefaultModelChanged() { MarkDirty(); Slots.OnDefaultModelChanged(); }
 
     /// <summary>The listings answered: rebuild the slots, then the voice picker, and clear the error.</summary>
     internal void OnCatalogsLoaded()
     {
-        Slots.OnCatalogsLoaded();
-        RefreshSoundVoices();
+        loading = true; // a catalog answer rebuilds pickers, it is not a user edit
+        try
+        {
+            Slots.OnCatalogsLoaded();
+            RefreshSoundVoices();
+        }
+        finally { loading = false; }
         Say("");
     }
 
@@ -171,7 +235,11 @@ public sealed partial class SettingsViewModel : Observable
         // only an empty field is filled: a voice the user typed is never replaced
         var detected = listing?.DefaultVoice
                        ?? catalog.FirstOrDefault(m => !string.IsNullOrWhiteSpace(m.DefaultVoice))?.DefaultVoice;
-        if (string.IsNullOrWhiteSpace(SoundVoice) && detected is { Length: > 0 }) SoundVoice = detected;
+        if (string.IsNullOrWhiteSpace(SoundVoice) && detected is { Length: > 0 })
+        {
+            loading = true; // an auto-detected default voice is not a user edit
+            try { SoundVoice = detected; } finally { loading = false; }
+        }
     }
 
     // ---- speech URL hints -------------------------------------------------
@@ -334,6 +402,7 @@ public sealed partial class SettingsViewModel : Observable
             LabelRefreshRequested?.Invoke();
             return;
         }
+        IsDirty = false;
         CloseRequested?.Invoke(this, EventArgs.Empty);
     }
 

@@ -77,6 +77,15 @@ public sealed partial class TranslateViewModel : Observable, IDisposable
     [ObservableProperty] private bool insightsVisible;
     [ObservableProperty] private bool isBusy;
     [ObservableProperty] private bool isError;
+    /// <summary>The Settings tab that fixes the current error status, when one applies — makes the
+    /// main-window status line a link that opens Settings on that tab.</summary>
+    [ObservableProperty] private int? statusSettingsTab;
+
+    /// <summary>The status line is clickable only for an error that names a settings fix.</summary>
+    public bool HasStatusSettingsTab => IsError && StatusSettingsTab is not null;
+
+    partial void OnIsErrorChanged(bool value) => OnPropertyChanged(nameof(HasStatusSettingsTab));
+    partial void OnStatusSettingsTabChanged(int? value) => OnPropertyChanged(nameof(HasStatusSettingsTab));
     [ObservableProperty] private bool isStale;
     [ObservableProperty] private string languageHint = "";
     [ObservableProperty] private string translitSource = "";
@@ -106,9 +115,11 @@ public sealed partial class TranslateViewModel : Observable, IDisposable
         ModelMenu = new(settingsService, () => Chrome.Tier, m => Status = m, RefreshProviderLabel);
         Usage = new(settingsService, provider);
         Dictation = new(recorder, provider, coordinator, settings, message => Status = message,
-            e => IsError = e, AppendToInput, AddCost, detail => StatusDetail = detail);
+            e => IsError = e, AppendToInput, AddCost, detail => StatusDetail = detail,
+            tab => StatusSettingsTab = tab);
         Speak = new(provider, settings, player, history, () => History.Current, () => OutputText,
-            message => Status = message, e => IsError = e, AddCost, coordinator, statusDetail: detail => StatusDetail = detail);
+            message => Status = message, e => IsError = e, AddCost, coordinator, statusDetail: detail => StatusDetail = detail,
+            settingsTab: tab => StatusSettingsTab = tab);
     }
 
     /// <summary>
@@ -245,6 +256,7 @@ public sealed partial class TranslateViewModel : Observable, IDisposable
     {
         OnPropertyChanged(nameof(StatusDisplay));
         StatusDetail = null; // every new status carries its own tooltip; an error sets the raw one right after
+        StatusSettingsTab = null; // and its own fix target; an error sets it right after
     }
 
     partial void OnStatusDetailChanged(string? value) => OnPropertyChanged(nameof(StatusTip));
@@ -426,6 +438,7 @@ public sealed partial class TranslateViewModel : Observable, IDisposable
             // a status line that names the fix; the raw provider detail stays on the tooltip
             Status = ProviderErrors.StatusMessage(ex, "Translation", settings.Route(Chrome.Tier).BaseUrl);
             StatusDetail = ex.Message;
+            StatusSettingsTab = ProviderErrors.SettingsTabFor(ex);
         }
         finally
         {
@@ -491,6 +504,7 @@ public sealed partial class TranslateViewModel : Observable, IDisposable
             AlternativesDescription = ProviderErrors.StatusMessage(ex, "Alternatives", settings.Route(Chrome.Tier).BaseUrl);
             Status = "Alternatives failed";
             IsError = true;
+            StatusSettingsTab = ProviderErrors.SettingsTabFor(ex);
         }
     }
 
@@ -522,6 +536,7 @@ public sealed partial class TranslateViewModel : Observable, IDisposable
             Status = ProviderErrors.StatusMessage(ex, "Word insights", settings.Route(Chrome.Tier).BaseUrl);
             StatusDetail = ex.Message;
             IsError = true;
+            StatusSettingsTab = ProviderErrors.SettingsTabFor(ex);
         }
     }
 

@@ -33,9 +33,21 @@ public partial class PasswordWindow : Window
 
     void Validate()
     {
-        OkButton.IsEnabled = PasswordBox.Text is { Length: > 0 }
-            && (!setMode || ConfirmBox.Text == PasswordBox.Text);
-        ErrorText.IsVisible = false;
+        var password = PasswordBox.Text;
+        var confirm = ConfirmBox.Text;
+        OkButton.IsEnabled = password is { Length: > 0 }
+            && (!setMode || confirm == password);
+        // set mode: say why OK is off instead of silently greying it out (unlock mode shows
+        // "Wrong password" from OnOk; any keystroke clears the message again here)
+        if (setMode && password is { Length: > 0 } && confirm is { Length: > 0 } && confirm != password)
+        {
+            ErrorText.Text = "Passwords don't match";
+            ErrorText.IsVisible = true;
+        }
+        else
+        {
+            ErrorText.IsVisible = false;
+        }
     }
 
     void OnOk(object? sender, RoutedEventArgs e)

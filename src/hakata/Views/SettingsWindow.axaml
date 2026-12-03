@@ -629,9 +629,10 @@
                    VerticalAlignment="Center" Margin="0,0,16,0"/>
         <StackPanel Grid.Column="1" Orientation="Horizontal">
           <Button Content="{Binding CancelText}" Command="{Binding CancelCommand}" Padding="14,4"/>
-          <Button Content="Save  Enter" Command="{Binding SaveCommand}" Padding="16,4"
+          <Button Content="{Binding SaveText}" Command="{Binding SaveCommand}" Padding="16,4"
                   Background="{DynamicResource Accent}" Foreground="{DynamicResource AccentText}"
-                  FontWeight="SemiBold" BorderThickness="0"/>
+                  FontWeight="SemiBold" BorderThickness="0"
+                  ToolTip.Tip="Save every change in this dialog"/>
         </StackPanel>
       </Grid>
     </Border>

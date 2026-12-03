@@ -30,11 +30,12 @@ public sealed partial class SpeakViewModel : Observable, IDisposable
     readonly Action<bool> setError;
     readonly Action<HistoryEntry?, double> addCost;
     readonly Action<string?>? statusDetail;
+    readonly Action<int?>? settingsTab;
 
     public SpeakViewModel(ISpeechProvider provider, AppSettings settings, ISpeechPlayer player, History history,
         Func<HistoryEntry?> currentEntry, Func<string> textToSpeak, Action<string> status, Action<bool> setError,
         Action<HistoryEntry?, double> addCost, TranslationCoordinator coordinator, SoundCache? cache = null,
-        Action<string?>? statusDetail = null)
+        Action<string?>? statusDetail = null, Action<int?>? settingsTab = null)
     {
         this.provider = provider;
         this.settings = settings;
@@ -48,6 +49,7 @@ public sealed partial class SpeakViewModel : Observable, IDisposable
         this.setError = setError;
         this.addCost = addCost;
         this.statusDetail = statusDetail;
+        this.settingsTab = settingsTab;
         // deleting, starring or clearing an entry changes which clips are allowed to stay
         history.Changed += Prune;
     }
@@ -202,6 +204,7 @@ public sealed partial class SpeakViewModel : Observable, IDisposable
             // a status line that names the fix; the raw provider detail stays on the tooltip
             status(ProviderErrors.StatusMessage(ex, "Sound", RequestUrl()));
             statusDetail?.Invoke(ex.Message);
+            settingsTab?.Invoke(ProviderErrors.SettingsTabFor(ex));
         }
         finally
         {
