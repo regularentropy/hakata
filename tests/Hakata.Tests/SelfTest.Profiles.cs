@@ -637,4 +637,35 @@ public partial class SelfTest
             try { Directory.Delete(baseDir, true); } catch (Exception) { }
         }
     }
+
+    [Fact]
+    public void ProfilesViewModelFailedRenameKeepsSelection()
+    {
+        var baseDir = Path.Combine(Path.GetTempPath(), "hakata-test-" + Guid.NewGuid().ToString("n"));
+        var savedHome = Environment.GetEnvironmentVariable("HAKATA_HOME");
+        var savedOverride = AppSettings.DirOverride;
+        try
+        {
+            Environment.SetEnvironmentVariable("HAKATA_HOME", baseDir);
+            Directory.CreateDirectory(baseDir);
+            Profiles.Create(baseDir, "Alpha");
+            Profiles.Create(baseDir, "Beta");
+            AppSettings.DirOverride = Profiles.DirOf(baseDir, Profiles.DefaultName);
+
+            var vm = new ProfilesViewModel();
+            var alpha = vm.Rows.First(r => r.Name == "Alpha");
+            vm.Selected = alpha;
+            vm.RenameName = "Beta"; // collision -> Profiles.Rename throws
+            vm.RenameCommand.Execute(null);
+
+            Assert.True(vm.StatusIsError, "failed rename must report an error");
+            Assert.Equal("Alpha", vm.Selected?.Name);
+        }
+        finally
+        {
+            AppSettings.DirOverride = savedOverride;
+            Environment.SetEnvironmentVariable("HAKATA_HOME", savedHome);
+            try { Directory.Delete(baseDir, recursive: true); } catch { }
+        }
+    }
 }

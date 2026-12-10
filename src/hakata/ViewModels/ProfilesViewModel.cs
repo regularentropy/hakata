@@ -83,11 +83,13 @@ public sealed partial class ProfilesViewModel : Observable
     }
 
     /// <summary>Runs a profile mutation, reports the outcome, refreshes the list.</summary>
-    void Guarded(Action action)
+    bool Guarded(Action action)
     {
-        try { action(); Say(""); }
+        var ok = false;
+        try { action(); Say(""); ok = true; }
         catch (Exception ex) { Say(ex.Message, error: true); }
         Refresh();
+        return ok;
     }
 
     /// <summary>Reloads the rows from disk and keeps the selection by name when it survives.</summary>
@@ -127,8 +129,8 @@ public sealed partial class ProfilesViewModel : Observable
         if (RequireSelected() is not { } row) return;
         if (!GuardRowUsable(row, "renamed")) return;
         var newName = RenameName.Trim();
-        Guarded(() => Profiles.Rename(Profiles.BaseDir, row.Name, newName));
-        Selected = Rows.FirstOrDefault(r => Profiles.NameEquals(r.Name, newName));
+        if (Guarded(() => Profiles.Rename(Profiles.BaseDir, row.Name, newName)))
+            Selected = Rows.FirstOrDefault(r => Profiles.NameEquals(r.Name, newName));
     }
 
     [RelayCommand]

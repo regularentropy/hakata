@@ -236,7 +236,7 @@ public partial class SettingsWindow : Window
     TextBox? FirstProviderField() =>
         ProviderList.GetVisualDescendants().OfType<TextBox>().FirstOrDefault();
 
-    /// <summary>Esc cancels; Enter saves everywhere. A picker keeps Enter for its suggestion.</summary>
+    /// <summary>Esc cancels; Enter saves except inside a picker, a button, or a multi-line text box.</summary>
     void OnKeyDown(object? sender, KeyEventArgs e)
     {
         if (e.Key == Key.Escape)
@@ -248,7 +248,9 @@ public partial class SettingsWindow : Window
 
         if (e.Key != Key.Enter) return;
         if (FocusManager?.GetFocusedElement() is Visual focused &&
-            focused.FindAncestorOfType<AutoCompleteBox>(includeSelf: true) is not null) return;
+            (focused.FindAncestorOfType<AutoCompleteBox>(includeSelf: true) is not null ||
+             focused.FindAncestorOfType<Button>(includeSelf: true) is not null ||
+             focused.FindAncestorOfType<TextBox>(includeSelf: true) is { AcceptsReturn: true })) return;
         e.Handled = true;
         viewModel.SaveCommand.Execute(null);
     }

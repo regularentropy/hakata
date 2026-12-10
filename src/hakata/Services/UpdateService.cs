@@ -40,7 +40,7 @@ internal sealed class UpdateService : IUpdateService
         request.Headers.UserAgent.ParseAdd(metadata.Title);
         // the feed is tiny: bound the wait and cap the body, a hung or huge feed must not hang the check
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
-        using var response = await http.SendAsync(request, cts.Token).ConfigureAwait(false);
+        using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cts.Token).ConfigureAwait(false);
         if (!response.IsSuccessStatusCode)
         {
             throw new HttpRequestException(
@@ -63,8 +63,12 @@ internal sealed class UpdateService : IUpdateService
         // an unreadable tag claims no update instead of failing the whole check
         if (version is null || metadata.Version >= version) return null;
 
-        var notes = doc.RootElement.TryGetProperty("body", out var body) ? body.GetString() ?? "" : "";
-        var url = doc.RootElement.TryGetProperty("html_url", out var html) ? html.GetString() ?? "" : "";
+        var notes = doc.RootElement.TryGetProperty("body", out var body) && body.ValueKind == JsonValueKind.String
+            ? body.GetString() ?? ""
+            : "";
+        var url = doc.RootElement.TryGetProperty("html_url", out var html) && html.ValueKind == JsonValueKind.String
+            ? html.GetString() ?? ""
+            : "";
         return new UpdateResponse(tag.TrimStart('v', 'V'), url, notes);
         }
     }

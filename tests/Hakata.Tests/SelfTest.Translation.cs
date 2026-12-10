@@ -10,6 +10,7 @@ using System.Text;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using Avalonia.Input;
 using Hakata.Infrastructure;
 using Hakata.Models;
 using Hakata.Services;
@@ -1714,5 +1715,30 @@ public partial class SelfTest
             Assert.True(vm.StatusDetail is null, "error reset: Nothing to translate clears StatusDetail");
         }
         finally { try { Directory.Delete(dir, true); } catch (Exception) { } }
+    }
+
+    [Fact]
+    public async Task TranslateViewModelEscapeWhenIdleDoesNotHandleKey()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "hakata-test-" + Guid.NewGuid().ToString("n"));
+        try
+        {
+            Directory.CreateDirectory(dir);
+            var settings = new AppSettings();
+            var history = new History(dir);
+            var provider = new OpenAiCompatibleProvider(new HttpClient(), settings);
+            using var vm = new TranslateViewModel(new SettingsService(settings), history,
+                new TranslationCoordinator(provider, settings, history), provider,
+                new FakeRecorder(), new FakePlayer());
+
+            var args = new KeyEventArgs { Key = Key.Escape };
+            await vm.HandleKeyAsync(args);
+
+            Assert.False(args.Handled);
+        }
+        finally
+        {
+            try { Directory.Delete(dir, recursive: true); } catch { }
+        }
     }
 }

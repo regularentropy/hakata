@@ -48,13 +48,13 @@ public sealed partial class UsageViewModel : Observable, IDisposable
     public decimal InputPrice
     {
         get => (decimal)settings.InputPricePerMTok;
-        set => settingsService.SetPrices((double)value, settings.OutputPricePerMTok);
+        set => settingsService.TrySetPrices((double)value, settings.OutputPricePerMTok);
     }
 
     public decimal OutputPrice
     {
         get => (decimal)settings.OutputPricePerMTok;
-        set => settingsService.SetPrices(settings.InputPricePerMTok, (double)value);
+        set => settingsService.TrySetPrices(settings.InputPricePerMTok, (double)value);
     }
 
     public void SetUsage(TokenUsage usage)

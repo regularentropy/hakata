@@ -88,8 +88,11 @@ public partial class TranslateViewModel
 
         if (e.Key == Key.Escape)
         {
-            Cancel();
-            e.Handled = true;
+            if (IsBusy || Dictation.IsRecording || Dictation.IsTranscribing || Speak.IsSpeaking)
+            {
+                Cancel();
+                e.Handled = true;
+            }
         }
     }
 

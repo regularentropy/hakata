@@ -4,6 +4,7 @@ using System.Collections.ObjectModel;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Net;
 using System.Net.Http;
 using System.Text;
 using System.Threading;
@@ -72,6 +73,40 @@ public partial class SelfTest : SelfTestBase
         {
             listener.Stop();
         }
+    }
+
+    [Fact]
+    public async Task UpdateServiceHandlesNonStringBodyAndUrl()
+    {
+        var payloads = new Queue<string>(
+        [
+            "{\"tag_name\":\"v2.0.0\",\"html_url\":123,\"body\":{\"notes\":\"object\"}}",
+            "{\"tag_name\":\"v2.1.0\",\"html_url\":null,\"body\":[\"array\"]}",
+        ]);
+        var metadata = new AppMetadata { APILink = "https://example.invalid/releases/latest", Version = new Version(1, 0, 0) };
+        using var http = new HttpClient(new StubMessageHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent(payloads.Dequeue(), Encoding.UTF8, "application/json"),
+        }));
+        var service = new UpdateService(metadata, http);
+
+        var first = await service.CheckForUpdates();
+        Assert.NotNull(first);
+        Assert.Equal("2.0.0", first.Tag);
+        Assert.Equal("", first.Url);
+        Assert.Equal("", first.ReleaseNotes);
+
+        var second = await service.CheckForUpdates();
+        Assert.NotNull(second);
+        Assert.Equal("2.1.0", second.Tag);
+        Assert.Equal("", second.Url);
+        Assert.Equal("", second.ReleaseNotes);
+    }
+
+    sealed class StubMessageHandler(Func<HttpRequestMessage, HttpResponseMessage> respond) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            Task.FromResult(respond(request));
     }
 
     /// <summary>

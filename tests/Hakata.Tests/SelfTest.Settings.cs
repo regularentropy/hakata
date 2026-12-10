@@ -9,11 +9,14 @@ using System.Text;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
+using Avalonia.Input;
 using Hakata.Infrastructure;
 using Hakata.Models;
 using Hakata.Services;
 using Hakata.ViewModels;
+using Hakata.Views;
 using Material.Icons;
 using Xunit;
 
@@ -1700,6 +1703,85 @@ public partial class SelfTest
             "update modal: a second check for the same release opens no additional window");
         about.ShowDetailsCommand.Execute(null);
         Assert.True(opened == 2, "update modal: the details button still reopens the window on demand");
+    }
+
+    [Fact]
+    public void UsageViewModelPriceSettersDoNotThrowOnSaveFailure()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "hakata-test-" + Guid.NewGuid().ToString("n"));
+        var savedOverride = AppSettings.DirOverride;
+        try
+        {
+            Directory.CreateDirectory(dir);
+            // Force SettingsService.Save() to fail by making settings.json a directory.
+            Directory.CreateDirectory(Path.Combine(dir, "settings.json"));
+            AppSettings.DirOverride = dir;
+
+            var settings = new AppSettings();
+            var service = new SettingsService(settings);
+            var catalog = new OpenAiCompatibleProvider(new HttpClient(), settings);
+            using var vm = new UsageViewModel(service, catalog);
+
+            vm.InputPrice = 1.25m;
+            vm.OutputPrice = 2.50m;
+
+            Assert.Equal(1.25m, vm.InputPrice);
+            Assert.Equal(2.50m, vm.OutputPrice);
+        }
+        finally
+        {
+            AppSettings.DirOverride = savedOverride;
+            try { Directory.Delete(dir, recursive: true); } catch { }
+        }
+    }
+
+    [AvaloniaFact]
+    public void SettingsWindowEnterOnButtonOrMultilineTextBoxDoesNotSave()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "hakata-test-" + Guid.NewGuid().ToString("n"));
+        try
+        {
+            Directory.CreateDirectory(dir);
+            var settings = new AppSettings
+            {
+                Providers = [new ProviderConfig { Name = "p", BaseUrl = "https://example.invalid/v1" }],
+            };
+            var vm = new SettingsViewModel(new SettingsService(settings), new HttpClient());
+            var closed = false;
+            vm.CloseRequested += (_, _) => closed = true;
+            var window = new SettingsWindow(vm, new History(dir));
+            window.Show();
+            try
+            {
+                var button = new Button { Content = "Test" };
+                window.Content = button;
+                button.Focus();
+                button.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
+                Assert.False(closed);
+
+                var multiLine = new TextBox { AcceptsReturn = true };
+                window.Content = multiLine;
+                multiLine.Focus();
+                multiLine.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
+                Assert.False(closed);
+
+                var singleLine = new TextBox { AcceptsReturn = false };
+                window.Content = singleLine;
+                singleLine.Focus();
+                var singleLineEnter = new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter };
+                singleLine.RaiseEvent(singleLineEnter);
+                Assert.True(singleLineEnter.Handled);
+                Assert.True(closed);
+            }
+            finally
+            {
+                window.Close();
+            }
+        }
+        finally
+        {
+            try { Directory.Delete(dir, recursive: true); } catch { }
+        }
     }
 
     sealed class StubUpdates(UpdateResponse? result) : IUpdateService

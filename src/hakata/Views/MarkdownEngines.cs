@@ -47,7 +47,7 @@ sealed class GuardedImageResolver : IPathResolver
             throw new InvalidDataException(
                 $"the rendered image resource '{relativeOrAbsolutePath}' is not a fetchable http(s) URL");
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        using var response = await LinkGuard.LinkHttp.GetAsync(uri, cts.Token).ConfigureAwait(false);
+        using var response = await LinkGuard.LinkHttp.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, cts.Token).ConfigureAwait(false);
         if (!response.IsSuccessStatusCode)
             throw new HttpRequestException(
                 $"the image server answered {(int)response.StatusCode} {response.ReasonPhrase}");

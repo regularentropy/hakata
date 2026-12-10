@@ -158,7 +158,13 @@ internal static class StoreFile
             return;
         }
         const UnixFileMode Mode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
-        using var file = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None, 4096, FileOptions.None);
+        using var file = new FileStream(path, new FileStreamOptions
+        {
+            Mode = FileMode.Create,
+            Access = FileAccess.Write,
+            Share = FileShare.None,
+            UnixCreateMode = Mode,
+        });
         File.SetUnixFileMode(file.SafeFileHandle, Mode); // set before the bytes land
         file.Write(bytes, 0, bytes.Length);
     }

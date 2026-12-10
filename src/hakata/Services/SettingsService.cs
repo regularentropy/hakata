@@ -176,6 +176,20 @@ public sealed class SettingsService(AppSettings settings)
         PricesChanged?.Invoke();
     }
 
+    /// <summary>Sets prices without throwing if saving to disk fails.</summary>
+    public bool TrySetPrices(double input, double output, bool onlyIfUntouched = false)
+    {
+        try
+        {
+            SetPrices(input, output, onlyIfUntouched);
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
     /// <summary>Applies a live setting and saves it in the same step, so a toggle cannot forget the
     /// save. Window geometry and the settings dialog keep writing directly: they save once, on purpose.</summary>
     public void Mutate(Action<AppSettings> apply)
@@ -219,7 +233,13 @@ public sealed class SettingsService(AppSettings settings)
             return;
         }
         const UnixFileMode Mode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
-        using var file = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None, 4096, FileOptions.None);
+        using var file = new FileStream(path, new FileStreamOptions
+        {
+            Mode = FileMode.Create,
+            Access = FileAccess.Write,
+            Share = FileShare.None,
+            UnixCreateMode = Mode,
+        });
         File.SetUnixFileMode(file.SafeFileHandle, Mode); // set before the key bytes land
         using var writer = new StreamWriter(file);
         writer.Write(contents);
