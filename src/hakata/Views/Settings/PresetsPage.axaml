@@ -1,0 +1,73 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:c="using:Hakata.Controls"
+             xmlns:m="using:Hakata.Models"
+             xmlns:vm="using:Hakata.ViewModels"
+             x:Class="Hakata.Views.Settings.PresetsPage"
+             x:DataType="vm:PresetsViewModel"
+             x:CompileBindings="True">
+  <Grid RowDefinitions="Auto,*">
+    <c:SettingsPageHeader Grid.Row="0"
+                          Title="Presets"
+                          Subtitle="Named bundles of translation options. Changes apply immediately."
+                          HelpExplanation="A preset is a named bundle of translation options: the context text plus formality, complexity, style and the two genders. Selecting one applies all of it in the main window. Rename, reorder, import and export here.">
+      <StackPanel Orientation="Horizontal" Spacing="6">
+        <c:IconButton Classes="settings" Icon="Import" Label="Import…" Click="OnPresetsImport"
+                      ToolTip.Tip="Merge presets from a JSON file: only names or ids not on file yet are added"
+                      AutomationProperties.Name="Import presets"/>
+        <c:IconButton Classes="settings" Icon="Export" Label="Export…" Click="OnPresetsExport"
+                      ToolTip.Tip="Save every preset to a JSON file"
+                      AutomationProperties.Name="Export presets"/>
+      </StackPanel>
+    </c:SettingsPageHeader>
+
+    <ScrollViewer Grid.Row="1" Classes="page">
+      <StackPanel>
+        <Border Classes="card page">
+          <ListBox x:Name="PresetList" ItemsSource="{Binding Items}" SelectedItem="{Binding SelectedPreset, Mode=TwoWay}"
+                   MaxHeight="240" MinHeight="80"
+                   AutomationProperties.Name="Presets">
+            <ListBox.ItemTemplate>
+              <DataTemplate x:DataType="m:TranslationPreset">
+                <StackPanel Spacing="2">
+                  <TextBlock Text="{Binding Name}" Classes="title" VerticalAlignment="Center"/>
+                  <TextBlock Text="{Binding Context}" Classes="hint" TextTrimming="CharacterEllipsis"/>
+                </StackPanel>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+        </Border>
+
+        <c:SettingsSection Header="Manage presets"
+                           Description="A preset also stores formality, complexity, style and the two genders.">
+          <StackPanel Spacing="10">
+          <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+            <TextBox x:Name="NewPresetNameBox" Text="{Binding NewPresetName, Mode=TwoWay}" PlaceholderText="Legal contract"
+                     AutomationProperties.Name="Preset name"/>
+            <c:IconButton Classes="settings" Grid.Column="1" Icon="ContentSaveOutline" Label="Save as preset"
+                          Command="{Binding AddPresetCommand}"
+                          ToolTip.Tip="Save the name and the current options as a preset; the same name overwrites it"
+                          AutomationProperties.Name="Save as preset"/>
+            <c:IconButton Classes="settings" Grid.Column="2" Icon="PencilOutline" Label="Rename"
+                          Command="{Binding RenamePresetCommand}"
+                          ToolTip.Tip="Rename the selected preset to the name on the left"
+                          AutomationProperties.Name="Rename preset"/>
+          </Grid>
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <c:IconButton Classes="settings" Icon="ArrowUp" Label="Move up" Command="{Binding MoveUpCommand}"
+                          ToolTip.Tip="Move the selected preset one row up"
+                          AutomationProperties.Name="Move preset up"/>
+            <c:IconButton Classes="settings" Icon="ArrowDown" Label="Move down" Command="{Binding MoveDownCommand}"
+                          ToolTip.Tip="Move the selected preset one row down"
+                          AutomationProperties.Name="Move preset down"/>
+            <c:IconButton Classes="settings" Icon="Delete" Label="{Binding DeleteText}" Command="{Binding DeletePresetCommand}"
+                          Classes.armed="{Binding DeleteArmed}"
+                          ToolTip.Tip="{Binding DeleteTip}"
+                          AutomationProperties.Name="Delete preset"/>
+          </StackPanel>
+          </StackPanel>
+        </c:SettingsSection>
+      </StackPanel>
+    </ScrollViewer>
+  </Grid>
+</UserControl>

@@ -1,0 +1,114 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:c="using:Hakata.Controls"
+             xmlns:vm="using:Hakata.ViewModels"
+             x:Class="Hakata.Views.Settings.DisplayPage"
+             x:DataType="vm:SettingsViewModel"
+             x:CompileBindings="True">
+  <Grid RowDefinitions="Auto,*">
+    <c:SettingsPageHeader Grid.Row="0"
+                          Title="Display"
+                          Subtitle="Theme, transliteration, alternatives, and history sidebar &amp; encryption."
+                          HelpExplanation="Theme: the ☀ button in the main window header. Transliteration adds a Latin-letter line under texts in Cyrillic, Arabic, CJK, kana, Hangul, Indic or Thai: it is one extra request per run after the translation lands, and Latin-to-Latin pairs are skipped."/>
+
+    <ScrollViewer Grid.Row="1" Classes="page">
+      <StackPanel>
+        <c:SettingsSection Header="Appearance &amp; translation">
+          <StackPanel Spacing="10">
+          <c:SettingsRow Title="Theme"
+                         Description="Color palette across all windows">
+            <ComboBox x:Name="ThemeBox" MinWidth="170"
+                      ItemsSource="{x:Static vm:SettingsViewModel.ThemeChoices}"
+                      SelectedItem="{Binding SelectedTheme, Mode=TwoWay}"
+                      AutomationProperties.Name="Application theme">
+              <ComboBox.ItemTemplate>
+                <DataTemplate x:DataType="vm:SettingsViewModel+ThemeChoice">
+                  <TextBlock Text="{Binding Label}"/>
+                </DataTemplate>
+              </ComboBox.ItemTemplate>
+            </ComboBox>
+          </c:SettingsRow>
+
+          <c:SettingsRow Title="Alternatives count"
+                         Description="How many alternative translations to request (1 extra request per run)"
+                         ShowDivider="True">
+            <NumericUpDown x:Name="AlternativesCountBox"
+                           Minimum="1" Maximum="5" Increment="1" FormatString="0"
+                           Value="{Binding AlternativesCount, Mode=TwoWay}"
+                           AutomationProperties.Name="Alternatives count"/>
+          </c:SettingsRow>
+          </StackPanel>
+        </c:SettingsSection>
+
+        <c:SettingsSection Header="Transliteration">
+          <StackPanel Spacing="10">
+          <c:SettingsRow Title="Show transliteration"
+                         Description="Romanise text written in a non-Latin script">
+            <ToggleSwitch x:Name="TransliterationToggle" IsChecked="{Binding Transliteration, Mode=TwoWay}"
+                          ToolTip.Tip="Romanise text written in a non-Latin script"/>
+          </c:SettingsRow>
+
+          <c:SettingsRow Title="Character limit"
+                         Description="Max source characters to transliterate (0 turns it off)"
+                         IsEnabled="{Binding Transliteration}"
+                         ShowDivider="True">
+            <NumericUpDown x:Name="TranslitLimitBox" Minimum="0"
+                           Maximum="100000" Increment="50" FormatString="0"
+                           Value="{Binding TransliterationMaxChars, Mode=TwoWay}"
+                           AutomationProperties.Name="Transliteration character limit"/>
+          </c:SettingsRow>
+
+          <c:SettingsRow Title="Also under original text"
+                         Description="Leave off to keep the source pane clean and romanise the translation only"
+                         IsEnabled="{Binding Transliteration}"
+                         ShowDivider="True">
+            <ToggleSwitch x:Name="TransliterationSourceToggle" IsChecked="{Binding TransliterationOnSource, Mode=TwoWay}"
+                          ToolTip.Tip="Leave off to keep the source pane clean and romanise the translation only"/>
+          </c:SettingsRow>
+          </StackPanel>
+        </c:SettingsSection>
+
+        <c:SettingsSection Header="History &amp; privacy">
+          <StackPanel Spacing="10">
+          <c:SettingsRow Title="Sidebar width"
+                         Description="Width in pixels — or drag the sidebar edge in the main window">
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <NumericUpDown x:Name="SidebarWidthBox"
+                             Minimum="{Binding SidebarWidthMin}" Maximum="{Binding SidebarWidthMax}"
+                             Increment="10" FormatString="0"
+                             Value="{Binding SidebarWidth, Mode=TwoWay}"
+                             AutomationProperties.Name="History sidebar width in pixels"/>
+              <c:IconButton Classes="settings" Icon="Restore" Label="Reset"
+                            Command="{Binding ResetSidebarWidthCommand}"
+                            ToolTip.Tip="Back to the default width; applies on Save"
+                            AutomationProperties.Name="Reset the history sidebar width to the default"/>
+            </StackPanel>
+          </c:SettingsRow>
+
+          <c:SettingsRow Title="Keep alternatives &amp; insights"
+                         Description="Save extras with each history entry for instant restore without a new request"
+                         ShowDivider="True">
+            <ToggleSwitch x:Name="SaveExtrasToggle" IsChecked="{Binding SaveExtras, Mode=TwoWay}"
+                          ToolTip.Tip="Store alternative translations and word insights with each history entry, so restoring one shows them again without a new request"/>
+          </c:SettingsRow>
+
+          <c:SettingsRow Title="History encryption password"
+                         Description="Wrap the history key with a password so the folder can move across machines"
+                         ShowDivider="True">
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <Button x:Name="HistoryPasswordButton" Content="Protect history with a password"
+                      Click="OnHistoryPassword" Padding="10,4"
+                      ToolTip.Tip="Wrap the history key with a password: the folder can then be moved to another machine and unlocked there with it"
+                      AutomationProperties.Name="Set or remove the history password"/>
+              <Button x:Name="ChangePasswordButton" Content="Change password" Click="OnChangePassword"
+                      IsVisible="False" Padding="10,4"
+                      ToolTip.Tip="Re-wrap the history key with a new password — the stored translations are not re-encrypted"
+                      AutomationProperties.Name="Change the history password"/>
+            </StackPanel>
+          </c:SettingsRow>
+          </StackPanel>
+        </c:SettingsSection>
+      </StackPanel>
+    </ScrollViewer>
+  </Grid>
+</UserControl>

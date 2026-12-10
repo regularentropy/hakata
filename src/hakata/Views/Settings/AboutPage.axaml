@@ -1,0 +1,86 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:c="using:Hakata.Controls"
+             xmlns:vm="using:Hakata.ViewModels"
+             x:Class="Hakata.Views.Settings.AboutPage"
+             x:DataType="vm:AboutViewModel"
+             x:CompileBindings="True">
+  <Grid RowDefinitions="Auto,*">
+    <c:SettingsPageHeader Grid.Row="0"
+                          Title="About"
+                          Subtitle="Build information, license, and release updates."
+                          HelpExplanation="The version is the number this build was compiled with. Check for updates reads the project's latest published release and compares it with that version: nothing is downloaded or installed, the release page opens in your browser."/>
+
+    <ScrollViewer Grid.Row="1" Classes="page">
+      <StackPanel>
+        <Border Classes="card page">
+          <Grid ColumnDefinitions="Auto,*" ColumnSpacing="16">
+            <Image Source="/Assets/app.png" Width="52" Height="52" Stretch="Uniform"
+                   VerticalAlignment="Top"
+                   RenderOptions.BitmapInterpolationMode="HighQuality"
+                   AutomationProperties.Name="Hakata icon"/>
+            <StackPanel Grid.Column="1" Spacing="5">
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <TextBlock Text="{Binding SoftwareName}" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                <Border Classes="pill" Background="{DynamicResource ChipBg}" VerticalAlignment="Center">
+                  <TextBlock Text="{Binding VersionLabel}" Classes="chip"/>
+                </Border>
+              </StackPanel>
+              <TextBlock Classes="hint"
+                         Text="Desktop text translator, wired to your own provider - any OpenAI-compatible chat completions API."/>
+              <StackPanel Classes="actionRow" Margin="0,2,0,0">
+                <Button Background="Transparent" BorderThickness="0" Padding="0"
+                        IsVisible="{Binding HasRepository}" Command="{Binding OpenRepositoryCommand}"
+                        ToolTip.Tip="Open the project page in your browser"
+                        AutomationProperties.Name="Open the project page">
+                  <TextBlock Classes="link" Text="Project page"/>
+                </Button>
+                <TextBlock Classes="field" Text="·" IsVisible="{Binding HasRepository}" VerticalAlignment="Center"/>
+                <TextBlock Classes="field" Text="{Binding Copyright}" VerticalAlignment="Center"/>
+                <TextBlock Classes="field" Text="·" VerticalAlignment="Center"/>
+                <TextBlock Classes="field" Text="{Binding LicenseLabel}" VerticalAlignment="Center"/>
+                <Button Background="Transparent" BorderThickness="0" Padding="0"
+                        Command="{Binding OpenLicenseCommand}"
+                        ToolTip.Tip="Open the GNU General Public License v3 page in your browser"
+                        AutomationProperties.Name="Open the GPL-3.0 license">
+                  <TextBlock Classes="link" Text="License"/>
+                </Button>
+              </StackPanel>
+            </StackPanel>
+          </Grid>
+        </Border>
+
+        <c:SettingsSection Header="Updates">
+          <c:SettingsSection.HeaderAction>
+            <c:IconButton Classes="settings" Icon="Refresh" Label="Check for updates"
+                          Command="{Binding CheckCommand}"
+                          ToolTip.Tip="Read the latest published release and compare it with this build"
+                          AutomationProperties.Name="Check for updates"/>
+          </c:SettingsSection.HeaderAction>
+
+          <StackPanel Spacing="10">
+          <c:SettingsRow Title="Check for updates at launch"
+                         Description="Read the release feed quietly when the app starts">
+            <ToggleSwitch IsChecked="{Binding AutoCheck, Mode=TwoWay}"
+                          ToolTip.Tip="Read the release feed quietly when the app starts; only a newer release shows itself, as the Update icon on the Settings button"/>
+          </c:SettingsRow>
+
+          <TextBlock Classes="hint" IsVisible="{Binding NoReleaseFeed}"
+                     Text="This build has no release feed configured yet, so the check has nothing to read."/>
+          <TextBlock Classes="hint" Text="{Binding Status}" IsVisible="{Binding HasStatus}"/>
+          <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding HasUpdate}">
+            <TextBlock Classes="small" Text="{Binding UpdateSummary}" VerticalAlignment="Center"
+                       TextWrapping="Wrap"/>
+            <Button Background="Transparent" BorderThickness="0" Padding="0"
+                    Command="{Binding ShowDetailsCommand}"
+                    ToolTip.Tip="Open the update window with the release notes"
+                    AutomationProperties.Name="Show the release notes">
+              <TextBlock Classes="link" Text="What's new"/>
+            </Button>
+          </StackPanel>
+          </StackPanel>
+        </c:SettingsSection>
+      </StackPanel>
+    </ScrollViewer>
+  </Grid>
+</UserControl>

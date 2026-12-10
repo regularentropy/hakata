@@ -1804,7 +1804,8 @@ public partial class SelfTest
             {
                 vm.SettingsTab = 5;
                 Avalonia.Threading.Dispatcher.UIThread.RunJobs();
-                var presetBox = window.FindControl<TextBox>("NewPresetNameBox");
+                var presetBox = window.FindControl<Hakata.Views.Settings.PresetsPage>("PresetsPageView")?
+                    .FindControl<TextBox>("NewPresetNameBox");
                 Assert.NotNull(presetBox);
                 vm.Presets.NewPresetName = "Legal contract";
                 presetBox.Focus();
@@ -1816,7 +1817,8 @@ public partial class SelfTest
 
                 vm.SettingsTab = 4;
                 Avalonia.Threading.Dispatcher.UIThread.RunJobs();
-                var newProfileBox = window.FindControl<TextBox>("NewProfileNameBox");
+                var profilesPage = window.FindControl<Hakata.Views.Settings.ProfilesPage>("ProfilesPageView");
+                var newProfileBox = profilesPage?.FindControl<TextBox>("NewProfileNameBox");
                 Assert.NotNull(newProfileBox);
                 newProfileBox.Focus();
                 var profileEnter = new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter };
@@ -1824,7 +1826,7 @@ public partial class SelfTest
                 Assert.True(profileEnter.Handled);
                 Assert.False(closed);
 
-                var renameProfileBox = window.FindControl<TextBox>("RenameProfileNameBox");
+                var renameProfileBox = profilesPage?.FindControl<TextBox>("RenameProfileNameBox");
                 Assert.NotNull(renameProfileBox);
                 renameProfileBox.Focus();
                 var renameEnter = new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter };

@@ -1,5 +1,6 @@
 <Application xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:conv="using:Avalonia.Data.Converters"
              xmlns:mi="using:Material.Icons.Avalonia"
              xmlns:c="using:Hakata.Controls"
              x:Class="Hakata.App"
@@ -17,6 +18,13 @@
             <SolidColorBrush x:Key="CheckBoxCheckGlyphForegroundChecked" Color="#18181B"/>
             <SolidColorBrush x:Key="CheckBoxCheckGlyphForegroundCheckedPointerOver" Color="#18181B"/>
             <SolidColorBrush x:Key="CheckBoxCheckGlyphForegroundCheckedPressed" Color="#18181B"/>
+            <!-- ToggleSwitch uses the same warm-amber accent instead of Windows blue -->
+            <SolidColorBrush x:Key="ToggleSwitchFillOn" Color="#F5C518"/>
+            <SolidColorBrush x:Key="ToggleSwitchFillOnPointerOver" Color="#F5C518"/>
+            <SolidColorBrush x:Key="ToggleSwitchFillOnPressed" Color="#E0B212"/>
+            <SolidColorBrush x:Key="ToggleSwitchKnobFillOn" Color="#18181B"/>
+            <SolidColorBrush x:Key="ToggleSwitchKnobFillOnPointerOver" Color="#18181B"/>
+            <SolidColorBrush x:Key="ToggleSwitchKnobFillOnPressed" Color="#18181B"/>
             <ResourceDictionary.ThemeDictionaries>
                 <ResourceDictionary x:Key="Light">
                     <SolidColorBrush x:Key="PageBg" Color="#FFFFFF"/>
@@ -227,17 +235,24 @@
         <Style Selector="MenuItem.armed">
             <Setter Property="Foreground" Value="{DynamicResource Danger}"/>
         </Style>
+        <Style Selector="ToggleSwitch">
+            <Setter Property="OnContent" Value=""/>
+            <Setter Property="OffContent" Value=""/>
+            <Setter Property="MinWidth" Value="0"/>
+            <Setter Property="Padding" Value="0"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+        </Style>
         <Style Selector="TabControl.nav">
             <Setter Property="ItemsPanel">
                 <ItemsPanelTemplate>
-                    <StackPanel Spacing="2"/>
+                    <StackPanel Spacing="3"/>
                 </ItemsPanelTemplate>
             </Setter>
             <Setter Property="Template">
                 <ControlTemplate>
-                    <Grid ColumnDefinitions="148,*">
+                    <Grid ColumnDefinitions="176,*">
                         <Border Background="{DynamicResource PanelBg}" BorderBrush="{DynamicResource Line}"
-                                BorderThickness="0,0,1,0" Padding="8,12">
+                                BorderThickness="0,0,1,0" Padding="10,14">
                             <ItemsPresenter Name="PART_ItemsPresenter" ItemsPanel="{TemplateBinding ItemsPanel}"/>
                         </Border>
                         <ContentPresenter Grid.Column="1" Name="PART_SelectedContentHost"
@@ -248,7 +263,7 @@
             </Setter>
         </Style>
         <Style Selector="TabItem.nav">
-            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="FontSize" Value="12.5"/>
             <Setter Property="Foreground" Value="{DynamicResource TextMuted}"/>
             <Setter Property="MinHeight" Value="0"/>
             <Setter Property="Padding" Value="0"/>
@@ -256,8 +271,8 @@
             <Setter Property="Template">
                 <ControlTemplate>
                     <!-- the left stripe is the selection mark: a grey fill alone is faint in the dark theme -->
-                    <Border Name="Rail" Background="Transparent" CornerRadius="6" Padding="9,7,10,7"
-                            BorderThickness="2,0,0,0" BorderBrush="Transparent">
+                    <Border Name="Rail" Background="Transparent" CornerRadius="7" Padding="10,8,10,8"
+                            BorderThickness="3,0,0,0" BorderBrush="Transparent">
                         <ContentPresenter Name="PART_ContentPresenter"
                                           Content="{TemplateBinding Header}"
                                           ContentTemplate="{TemplateBinding HeaderTemplate}"
@@ -277,18 +292,16 @@
             <Setter Property="Background" Value="{DynamicResource ControlBg}"/>
             <Setter Property="BorderBrush" Value="{DynamicResource Accent}"/>
         </Style>
-        <!-- one page inside the rail: keeps the form off the scrollbar and away from the window edge; right 16 clears the floating scrollbar (the gutter the ListBox rows use) -->
+        <!-- one page inside the rail: keeps the form off the scrollbar and away from the window edge; right 20 clears the floating scrollbar -->
         <Style Selector="ScrollViewer.page">
-            <Setter Property="Padding" Value="16,14,16,14"/>
+            <Setter Property="Padding" Value="20,16,20,20"/>
         </Style>
-        <!-- the settings page body rhythm: the page's own stack and each card body space 8 unless they set
-             their own. Direct children only: a descendant selector matches through control templates, so it
-             also spaced Fluent's template internals (#0086). -->
+        <!-- the settings page body rhythm: generous vertical separation between cards -->
         <Style Selector="ScrollViewer.page > StackPanel">
-            <Setter Property="Spacing" Value="8"/>
+            <Setter Property="Spacing" Value="12"/>
         </Style>
         <Style Selector="Border.card.page > StackPanel">
-            <Setter Property="Spacing" Value="8"/>
+            <Setter Property="Spacing" Value="10"/>
         </Style>
         <!-- settings action buttons: wider than the compact row buttons (6,2 default) -->
         <Style Selector="c|IconButton.settings">
@@ -524,22 +537,76 @@
             <Setter Property="CornerRadius" Value="8"/>
             <Setter Property="Padding" Value="10"/>
         </Style>
-        <!-- settings page cards: the page-level padding, one place instead of ten copies -->
+        <!-- settings page cards: generous padding and 10px radius -->
         <Style Selector="Border.card.page">
-            <Setter Property="Padding" Value="14,12"/>
+            <Setter Property="Padding" Value="16,14"/>
+            <Setter Property="CornerRadius" Value="10"/>
         </Style>
-        <!-- a settings card with a section title over its fields: one control instead of the
-             Border+StackPanel+title copies. Cards without a plain-text title (or with a button
-             beside it) stay a plain Border.card.page. -->
+        <!-- pinned header bar at the top of every settings page -->
+        <Style Selector="c|SettingsPageHeader">
+            <Setter Property="Template">
+                <ControlTemplate>
+                    <Border Background="{DynamicResource PageBg}" BorderBrush="{DynamicResource LineSoft}"
+                            BorderThickness="0,0,0,1" Padding="20,14,20,12">
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                            <StackPanel Spacing="2" VerticalAlignment="Center">
+                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                    <TextBlock Text="{TemplateBinding Title}" FontSize="16" FontWeight="SemiBold"
+                                               VerticalAlignment="Center"/>
+                                    <c:HelpDot Explanation="{TemplateBinding HelpExplanation}"/>
+                                </StackPanel>
+                                <TextBlock Text="{TemplateBinding Subtitle}" Classes="hint"
+                                           IsVisible="{TemplateBinding Subtitle, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}"/>
+                            </StackPanel>
+                            <ContentPresenter Grid.Column="1" Content="{TemplateBinding Content}"
+                                              VerticalAlignment="Center"/>
+                        </Grid>
+                    </Border>
+                </ControlTemplate>
+            </Setter>
+        </Style>
+        <!-- a settings card with a section title, optional description, and optional right-aligned action -->
         <Style Selector="c|SettingsSection">
             <Setter Property="Template">
                 <ControlTemplate>
                     <Border Classes="card page">
                         <StackPanel Spacing="{TemplateBinding Spacing}">
-                            <TextBlock Text="{TemplateBinding Header}" Classes="title"/>
+                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                                <StackPanel Spacing="2">
+                                    <TextBlock Text="{TemplateBinding Header}" Classes="title"/>
+                                    <TextBlock Text="{TemplateBinding Description}" Classes="hint"
+                                               IsVisible="{TemplateBinding Description, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}"/>
+                                </StackPanel>
+                                <ContentPresenter Grid.Column="1" Content="{TemplateBinding HeaderAction}"
+                                                  VerticalAlignment="Center"/>
+                            </Grid>
                             <ContentPresenter Content="{TemplateBinding Content}"/>
                         </StackPanel>
                     </Border>
+                </ControlTemplate>
+            </Setter>
+        </Style>
+        <!-- two-column setting row inside a SettingsSection -->
+        <Style Selector="c|SettingsRow">
+            <Setter Property="Template">
+                <ControlTemplate>
+                    <StackPanel Spacing="0">
+                        <Border Height="1" Background="{DynamicResource LineSoft}" Margin="0,0,0,10"
+                                IsVisible="{TemplateBinding ShowDivider}"/>
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16" Margin="0,2">
+                            <StackPanel Spacing="2" VerticalAlignment="Center">
+                                <StackPanel Orientation="Horizontal" Spacing="5">
+                                    <TextBlock Text="{TemplateBinding Title}" FontSize="13" FontWeight="Medium"
+                                               Foreground="{DynamicResource TextMain}" VerticalAlignment="Center"/>
+                                    <Panel x:Name="PART_HelpHost" VerticalAlignment="Center"/>
+                                </StackPanel>
+                                <TextBlock Text="{TemplateBinding Description}" Classes="hint"
+                                           IsVisible="{TemplateBinding Description, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}"/>
+                            </StackPanel>
+                            <ContentPresenter Grid.Column="1" Content="{TemplateBinding Content}"
+                                              VerticalAlignment="Center"/>
+                        </Grid>
+                    </StackPanel>
                 </ControlTemplate>
             </Setter>
         </Style>

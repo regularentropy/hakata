@@ -1,0 +1,131 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:c="using:Hakata.Controls"
+             xmlns:conv="using:Avalonia.Data.Converters"
+             xmlns:infra="using:Hakata.Infrastructure"
+             xmlns:mi="using:Material.Icons.Avalonia"
+             xmlns:vm="using:Hakata.ViewModels"
+             x:Class="Hakata.Views.Settings.ProvidersPage"
+             x:DataType="vm:SettingsViewModel"
+             x:CompileBindings="True">
+  <Grid RowDefinitions="Auto,*">
+    <c:SettingsPageHeader Grid.Row="0"
+                          Title="Providers"
+                          Subtitle="Any OpenAI-compatible chat completions API; a slot that names none uses the first one."
+                          HelpExplanation="Any OpenAI-compatible chat completions API: OpenAI, OpenRouter, Groq, Together, Ollama, LM Studio, vLLM… Add as many as you like; a slot that names none uses the first one.">
+      <StackPanel Orientation="Horizontal" Spacing="6">
+        <c:IconButton Classes="settings" Icon="{Binding Providers.KeyIcon}" Label="{Binding Providers.KeyToggleText}"
+                      Command="{Binding Providers.ToggleKeyCommand}"
+                      ToolTip.Tip="Show or hide every provider's key"
+                      AutomationProperties.Name="Show API keys"/>
+        <c:IconButton Classes="settings" Icon="Refresh" Label="Reload"
+                      Command="{Binding Providers.RefreshModelsCommand}"
+                      ToolTip.Tip="Reload every provider's model list"
+                      AutomationProperties.Name="Reload models"/>
+        <c:IconButton Classes="settings" Icon="TestTube" Label="Test"
+                      Command="{Binding Providers.TestConnectionCommand}"
+                      ToolTip.Tip="Check the URLs and keys against each provider's /models endpoint"/>
+        <c:IconButton Classes="settings" Icon="PlusThick" Label="Add"
+                      Command="{Binding Providers.AddProviderCommand}"
+                      ToolTip.Tip="Add another provider, e.g. OpenRouter beside a local server"/>
+      </StackPanel>
+    </c:SettingsPageHeader>
+
+    <ScrollViewer Grid.Row="1" Classes="page">
+      <StackPanel Spacing="10">
+        <Border Classes="card" Background="{DynamicResource PanelBg}" IsVisible="{Binding IsFirstRun}">
+          <TextBlock Classes="hint"
+                     Text="Paste the API link of any OpenAI-compatible provider. Its model list and default model are filled in from the link; add a key if the provider asks for one."/>
+        </Border>
+
+        <ProgressBar IsIndeterminate="True" Height="3" IsVisible="{Binding Providers.ModelsLoading}"
+                     Background="Transparent" Foreground="{DynamicResource Accent}"/>
+        <TextBlock Classes="hint" Text="{Binding Providers.ModelStatus}"
+                   IsVisible="{Binding Providers.ModelStatus, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}"/>
+
+        <ItemsControl x:Name="ProviderList" ItemsSource="{Binding Providers.Rows}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="vm:ProviderRow">
+              <Border Classes="card page" Margin="0,0,0,10">
+                <StackPanel Spacing="10">
+                  <!-- Card header row: Name + Default model + Remove -->
+                  <Grid ColumnDefinitions="*,12,*,Auto" RowDefinitions="Auto,Auto" RowSpacing="4">
+                    <TextBlock Grid.Row="0" Grid.Column="0" Classes="field" Text="Name"/>
+                    <TextBlock Grid.Row="0" Grid.Column="2" Classes="field" Text="Default model"/>
+                    <TextBox Grid.Row="1" Grid.Column="0" Text="{Binding Name, Mode=TwoWay}"
+                             ToolTip.Tip="What the routing fields call this provider"
+                             AutomationProperties.Name="Provider name"/>
+                    <AutoCompleteBox Grid.Row="1" Grid.Column="2" Text="{Binding Model, Mode=TwoWay}"
+                                     ItemFilter="{x:Static infra:FuzzyMatch.Predicate}"
+                                     ItemsSource="{Binding Models}" MinimumPrefixLength="0"
+                                     PlaceholderText="leave empty to take the first"
+                                     ToolTip.Tip="This provider's own default model: what a slot that names this provider and no model sends. An empty field is filled from its model list."
+                                     AutomationProperties.Name="Provider default model"/>
+                    <c:IconButton Grid.Row="1" Grid.Column="3" Icon="Close" Classes="quiet"
+                                  Command="{Binding RemoveCommand}" VerticalAlignment="Center" Margin="6,0,0,0"
+                                  ToolTip.Tip="Remove this provider" AutomationProperties.Name="Remove provider"/>
+                  </Grid>
+
+                  <!-- Endpoint + Key -->
+                  <Grid ColumnDefinitions="*,12,*" RowDefinitions="Auto,Auto" RowSpacing="4">
+                    <TextBlock Grid.Row="0" Grid.Column="0" Classes="field" Text="Base URL"/>
+                    <TextBlock Grid.Row="0" Grid.Column="2" Classes="field" Text="API key (optional)"/>
+                    <TextBox Grid.Row="1" Grid.Column="0" Text="{Binding BaseUrl, Mode=TwoWay}"
+                             PlaceholderText="https://host/v1"
+                             AutomationProperties.Name="Provider base URL"/>
+                    <TextBox Grid.Row="1" Grid.Column="2" Text="{Binding ApiKey, Mode=TwoWay}"
+                             PasswordChar="•" RevealPassword="{Binding KeyRevealed}"
+                             AutomationProperties.Name="Provider API key"/>
+                  </Grid>
+
+                  <TextBlock Text="{Binding HttpWarn}"
+                             IsVisible="{Binding HttpWarn, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}"
+                             Classes="hint error"
+                             AutomationProperties.Name="HTTP warning"/>
+
+                  <Border Height="1" Background="{DynamicResource LineSoft}"/>
+
+                  <!-- Additional models disclosure -->
+                  <StackPanel Spacing="6">
+                    <ToggleButton Classes="disclosure" Padding="0,2" HorizontalAlignment="Left"
+                                  IsChecked="{Binding ExtraModelsExpanded, Mode=TwoWay}"
+                                  AutomationProperties.Name="Toggle additional models">
+                      <StackPanel Orientation="Horizontal" Spacing="4">
+                        <mi:MaterialIcon Kind="ChevronRight" IconSize="15" IsVisible="{Binding !ExtraModelsExpanded}"/>
+                        <mi:MaterialIcon Kind="ChevronDown" IconSize="15" IsVisible="{Binding ExtraModelsExpanded}"/>
+                        <TextBlock Classes="field" Text="{Binding ExtraModelsHeader}" VerticalAlignment="Center"/>
+                      </StackPanel>
+                    </ToggleButton>
+                    <StackPanel Spacing="6" IsVisible="{Binding ExtraModelsExpanded}">
+                      <ItemsControl ItemsSource="{Binding ExtraModels}">
+                        <ItemsControl.ItemTemplate>
+                          <DataTemplate x:DataType="vm:ProviderRow+ExtraModelRow">
+                            <Grid ColumnDefinitions="*,Auto" Margin="0,0,0,4">
+                              <AutoCompleteBox Text="{Binding Id, Mode=TwoWay}"
+                                               ItemFilter="{x:Static infra:FuzzyMatch.Predicate}"
+                                               ItemsSource="{Binding Models}" MinimumPrefixLength="0"
+                                               PlaceholderText="model id the provider accepts but may not list"
+                                               ToolTip.Tip="Offered in the model pickers only — nothing retries or falls back to it on its own."
+                                               AutomationProperties.Name="Optional model"/>
+                              <c:IconButton Grid.Column="1" Icon="Close" Classes="quiet" Command="{Binding RemoveCommand}"
+                                            Margin="6,0,0,0"
+                                            ToolTip.Tip="Remove this optional model" AutomationProperties.Name="Remove optional model"/>
+                            </Grid>
+                          </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                      </ItemsControl>
+                      <c:IconButton Classes="settings" Icon="PlusThick" Label="Add model"
+                                    Command="{Binding AddExtraModelCommand}" HorizontalAlignment="Left"
+                                    ToolTip.Tip="Offer another model id in the pickers even when /models doesn't list it"
+                                    AutomationProperties.Name="Add optional model"/>
+                    </StackPanel>
+                  </StackPanel>
+                </StackPanel>
+              </Border>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </StackPanel>
+    </ScrollViewer>
+  </Grid>
+</UserControl>

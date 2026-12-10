@@ -1,0 +1,93 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:c="using:Hakata.Controls"
+             xmlns:infra="using:Hakata.Infrastructure"
+             xmlns:vm="using:Hakata.ViewModels"
+             x:Class="Hakata.Views.Settings.ModelsPage"
+             x:DataType="vm:SettingsViewModel"
+             x:CompileBindings="True">
+  <UserControl.Resources>
+    <DataTemplate x:Key="EffortChoiceTemplate" x:DataType="vm:SlotsViewModel+EffortChoice">
+      <TextBlock Text="{Binding Label}"/>
+    </DataTemplate>
+  </UserControl.Resources>
+
+  <Grid RowDefinitions="Auto,*">
+    <c:SettingsPageHeader Grid.Row="0"
+                          Title="Model routing"
+                          Subtitle="Map each quality tier to a provider and model, and set default reasoning effort."
+                          HelpExplanation="Each quality tier — Basic, Standard, Best — maps onto a provider and a model. Every picker lists all providers: an id only one provider offers stays bare, an id two of them offer is written 'provider · model'. An empty field uses the first provider and its own model. Detect and transliteration stay on Basic (they are small jobs), while alternatives and word insights follow the tier you translated with."/>
+
+    <ScrollViewer Grid.Row="1" Classes="page">
+      <StackPanel>
+        <c:SettingsSection Header="Default reasoning effort"
+                           Description="Applies to all tiers unless overridden below."
+                           Spacing="6">
+          <c:SettingsSection.HeaderAction>
+            <c:HelpDot Explanation="{Binding Slots.EffortHint}"/>
+          </c:SettingsSection.HeaderAction>
+          <c:SettingsRow Title="All tiers"
+                         Description="Base reasoning effort sent when a tier does not specify its own">
+            <ComboBox x:Name="EffortBox" MinWidth="180"
+                      ItemsSource="{Binding Slots.EffortChoices}"
+                      SelectedItem="{Binding Slots.ReasoningEffortChoice, Mode=TwoWay}"
+                      ItemTemplate="{StaticResource EffortChoiceTemplate}"
+                      ToolTip.Tip="Default effort; the per-tier fields below override it"/>
+          </c:SettingsRow>
+        </c:SettingsSection>
+
+        <c:SettingsSection Header="Quality tier overrides"
+                           Description="Leave a model empty to use the first provider's default model."
+                           Spacing="10">
+          <Grid Classes="fieldRow" ColumnDefinitions="130,*,150" RowDefinitions="Auto,Auto,Auto,Auto" RowSpacing="8">
+            <TextBlock Grid.Row="0" Grid.Column="0" Classes="field" Text="Tier"/>
+            <TextBlock Grid.Row="0" Grid.Column="1" Classes="field" Text="Model (provider · model)"/>
+            <TextBlock Grid.Row="0" Grid.Column="2" Classes="field" Text="Effort"/>
+
+            <StackPanel Grid.Row="1" Grid.Column="0" VerticalAlignment="Center" Spacing="1">
+              <TextBlock Text="Basic" Classes="tier" FontWeight="SemiBold"/>
+              <TextBlock Text="Detect &amp; translit" Classes="hint"/>
+            </StackPanel>
+            <AutoCompleteBox x:Name="BasicModelBox" Grid.Row="1" Grid.Column="1"
+                             ItemFilter="{x:Static infra:FuzzyMatch.Predicate}"
+                             Text="{Binding Slots.BasicModelText, Mode=TwoWay}" ItemsSource="{Binding Slots.BasicModels}"
+                             MinimumPrefixLength="0" PlaceholderText="{Binding Slots.FallbackModelHint}"
+                             AutomationProperties.Name="Basic tier model"/>
+            <ComboBox x:Name="BasicEffortBox" Grid.Row="1" Grid.Column="2" HorizontalAlignment="Stretch"
+                      ItemsSource="{Binding Slots.BasicEfforts}" SelectedItem="{Binding Slots.BasicEffortChoice, Mode=TwoWay}"
+                      ItemTemplate="{StaticResource EffortChoiceTemplate}"
+                      ToolTip.Tip="Reasoning effort for the Basic tier"/>
+
+            <StackPanel Grid.Row="2" Grid.Column="0" VerticalAlignment="Center" Spacing="1">
+              <TextBlock Text="Standard" Classes="tier" FontWeight="SemiBold"/>
+              <TextBlock Text="Everyday runs" Classes="hint"/>
+            </StackPanel>
+            <AutoCompleteBox x:Name="StandardModelBox" Grid.Row="2" Grid.Column="1"
+                             ItemFilter="{x:Static infra:FuzzyMatch.Predicate}"
+                             Text="{Binding Slots.StandardModelText, Mode=TwoWay}" ItemsSource="{Binding Slots.StandardModels}"
+                             MinimumPrefixLength="0" PlaceholderText="{Binding Slots.FallbackModelHint}"
+                             AutomationProperties.Name="Standard tier model"/>
+            <ComboBox x:Name="StandardEffortBox" Grid.Row="2" Grid.Column="2" HorizontalAlignment="Stretch"
+                      ItemsSource="{Binding Slots.StandardEfforts}" SelectedItem="{Binding Slots.StandardEffortChoice, Mode=TwoWay}"
+                      ItemTemplate="{StaticResource EffortChoiceTemplate}"
+                      ToolTip.Tip="Reasoning effort for the Standard tier"/>
+
+            <StackPanel Grid.Row="3" Grid.Column="0" VerticalAlignment="Center" Spacing="1">
+              <TextBlock Text="Best" Classes="tier" FontWeight="SemiBold"/>
+              <TextBlock Text="Nuanced &amp; complex" Classes="hint"/>
+            </StackPanel>
+            <AutoCompleteBox x:Name="BestModelBox" Grid.Row="3" Grid.Column="1"
+                             ItemFilter="{x:Static infra:FuzzyMatch.Predicate}"
+                             Text="{Binding Slots.BestModelText, Mode=TwoWay}" ItemsSource="{Binding Slots.BestModels}"
+                             MinimumPrefixLength="0" PlaceholderText="{Binding Slots.FallbackModelHint}"
+                             AutomationProperties.Name="Best tier model"/>
+            <ComboBox x:Name="BestEffortBox" Grid.Row="3" Grid.Column="2" HorizontalAlignment="Stretch"
+                      ItemsSource="{Binding Slots.BestEfforts}" SelectedItem="{Binding Slots.BestEffortChoice, Mode=TwoWay}"
+                      ItemTemplate="{StaticResource EffortChoiceTemplate}"
+                      ToolTip.Tip="Reasoning effort for the Best tier"/>
+          </Grid>
+        </c:SettingsSection>
+      </StackPanel>
+    </ScrollViewer>
+  </Grid>
+</UserControl>

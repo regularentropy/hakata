@@ -1,0 +1,111 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:c="using:Hakata.Controls"
+             xmlns:infra="using:Hakata.Infrastructure"
+             xmlns:vm="using:Hakata.ViewModels"
+             x:Class="Hakata.Views.Settings.SpeechPage"
+             x:DataType="vm:SettingsViewModel"
+             x:CompileBindings="True">
+  <Grid RowDefinitions="Auto,*">
+    <c:SettingsPageHeader Grid.Row="0"
+                          Title="Speech"
+                          Subtitle="Microphone transcription (/audio/transcriptions) and read-aloud (/audio/speech)."
+                          HelpExplanation="The mic button in the source toolbar posts your recording to /audio/transcriptions. The sound button in the translation toolbar posts the translation to /audio/speech and plays what comes back. Both use the provider picked in each field below, and derive the URL from it when the field is empty."/>
+
+    <ScrollViewer Grid.Row="1" Classes="page">
+      <StackPanel>
+        <c:SettingsSection Header="Speech to text"
+                           Description="Dictation from the source toolbar microphone.">
+          <StackPanel Spacing="10">
+          <c:SettingsRow Title="Model"
+                         Description="Leave empty to send whisper-1"
+                         HelpExplanation="Picked from the provider's audio model list when it publishes one; with more than one provider added the list reads 'provider · model' and picking one sends the mic there. OpenAI and Groq: whisper-1, gpt-4o-transcribe, whisper-large-v3-turbo. An empty field sends whisper-1.">
+            <AutoCompleteBox x:Name="SpeechModelBox" Width="240"
+                             ItemFilter="{x:Static infra:FuzzyMatch.Predicate}"
+                             Text="{Binding Slots.SpeechModelText, Mode=TwoWay}" ItemsSource="{Binding Slots.SpeechModels}"
+                             MinimumPrefixLength="0" PlaceholderText="whisper-1"
+                             AutomationProperties.Name="Speech to text model"/>
+          </c:SettingsRow>
+
+          <c:SettingsRow Title="Transcription URL"
+                         Description="Optional; leave empty to derive from provider"
+                         HelpExplanation="{Binding SpeechUrlHint}"
+                         ShowDivider="True">
+            <TextBox x:Name="SpeechUrlBox" Width="240" Text="{Binding SpeechUrl, Mode=TwoWay}"
+                     PlaceholderText="leave empty to derive it"
+                     AutomationProperties.Name="Transcription endpoint"/>
+          </c:SettingsRow>
+
+          <c:SettingsRow Title="Price per minute"
+                         Description="Manual fallback when provider omits cost"
+                         ShowDivider="True">
+            <NumericUpDown x:Name="SpeechPriceBox" Classes="price"
+                           Value="{Binding SpeechPricePerMinute, Mode=TwoWay}"
+                           AutomationProperties.Name="Manual transcription price per minute"/>
+          </c:SettingsRow>
+          </StackPanel>
+        </c:SettingsSection>
+
+        <c:SettingsSection Header="Text to sound"
+                           Description="Read-aloud playback from the translation toolbar.">
+          <StackPanel Spacing="10">
+          <c:SettingsRow Title="Model"
+                         Description="Leave empty to send tts-1">
+            <AutoCompleteBox x:Name="SoundModelBox" Width="240"
+                             ItemFilter="{x:Static infra:FuzzyMatch.Predicate}"
+                             Text="{Binding Slots.SoundModelText, Mode=TwoWay}" ItemsSource="{Binding Slots.SoundModels}"
+                             MinimumPrefixLength="0" PlaceholderText="tts-1"
+                             ToolTip.Tip="Filled from the provider's audio model list when it publishes one (filtered to text-to-speech models), and left empty until then. OpenAI: tts-1, tts-1-hd, gpt-4o-mini-tts. An empty field sends tts-1."
+                             AutomationProperties.Name="Text to sound model"/>
+          </c:SettingsRow>
+
+          <c:SettingsRow Title="Voice"
+                         Description="Leave empty to send alloy"
+                         ShowDivider="True">
+            <AutoCompleteBox x:Name="SoundVoiceBox" Width="240"
+                             ItemFilter="{x:Static infra:FuzzyMatch.Predicate}"
+                             Text="{Binding SoundVoice, Mode=TwoWay}" ItemsSource="{Binding SoundVoices}"
+                             MinimumPrefixLength="0" PlaceholderText="alloy"
+                             ToolTip.Tip="The voices the provider publishes for the model on the left, with its published default filled in. A provider that publishes none (OpenAI, Groq, local servers) gets the OpenAI voice names. An empty field sends alloy."
+                             AutomationProperties.Name="Voice"/>
+          </c:SettingsRow>
+
+          <c:SettingsRow Title="Sound URL"
+                         Description="Optional; leave empty to derive from provider"
+                         HelpExplanation="{Binding SoundUrlHint}"
+                         ShowDivider="True">
+            <TextBox x:Name="SoundUrlBox" Width="240" Text="{Binding SoundUrl, Mode=TwoWay}"
+                     PlaceholderText="leave empty to derive it"
+                     AutomationProperties.Name="Sound endpoint"/>
+          </c:SettingsRow>
+
+          <c:SettingsRow Title="Price per 1M characters"
+                         Description="Manual fallback when provider omits cost"
+                         ShowDivider="True">
+            <NumericUpDown x:Name="SoundPriceBox" Classes="price"
+                           Value="{Binding SoundPricePerMChars, Mode=TwoWay}"
+                           AutomationProperties.Name="Manual synthesis price per million characters"/>
+          </c:SettingsRow>
+
+          <c:SettingsRow Title="Cache generated audio"
+                         Description="Reuse local clips for identical translation, model, and voice"
+                         ShowDivider="True">
+            <ToggleSwitch x:Name="SoundCacheToggle" IsChecked="{Binding CacheSound, Mode=TwoWay}"
+                          ToolTip.Tip="Keeps each rendered clip in the sound-cache folder under the app data folder. The same translation, model and voice then plays without a request; turning this off always renders fresh audio and stores nothing."/>
+          </c:SettingsRow>
+
+          <c:SettingsRow Title="Cached history entries"
+                         Description="Keep audio for the last N entries (favorites always kept)"
+                         IsEnabled="{Binding CacheSound}"
+                         ShowDivider="True">
+            <NumericUpDown x:Name="SoundCacheEntriesBox" Minimum="0"
+                           Maximum="200" Increment="5" FormatString="0"
+                           Value="{Binding SoundCacheEntries, Mode=TwoWay}"
+                           AutomationProperties.Name="Cached history entries"/>
+          </c:SettingsRow>
+          </StackPanel>
+        </c:SettingsSection>
+      </StackPanel>
+    </ScrollViewer>
+  </Grid>
+</UserControl>
