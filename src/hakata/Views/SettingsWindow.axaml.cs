@@ -247,10 +247,37 @@ public partial class SettingsWindow : Window
         }
 
         if (e.Key != Key.Enter) return;
-        if (FocusManager?.GetFocusedElement() is Visual focused &&
-            (focused.FindAncestorOfType<AutoCompleteBox>(includeSelf: true) is not null ||
-             focused.FindAncestorOfType<Button>(includeSelf: true) is not null ||
-             focused.FindAncestorOfType<TextBox>(includeSelf: true) is { AcceptsReturn: true })) return;
+        if (FocusManager?.GetFocusedElement() is Visual focused)
+        {
+            if (focused.FindAncestorOfType<AutoCompleteBox>(includeSelf: true) is not null ||
+                focused.FindAncestorOfType<Button>(includeSelf: true) is not null)
+                return;
+            if (focused.FindAncestorOfType<TextBox>(includeSelf: true) is { } box)
+            {
+                if (box.AcceptsReturn) return;
+                if (ReferenceEquals(box, NewProfileNameBox))
+                {
+                    e.Handled = true;
+                    if (viewModel.Profiles.CreateCommand.CanExecute(null))
+                        viewModel.Profiles.CreateCommand.Execute(null);
+                    return;
+                }
+                if (ReferenceEquals(box, RenameProfileNameBox))
+                {
+                    e.Handled = true;
+                    if (viewModel.Profiles.RenameCommand.CanExecute(null))
+                        viewModel.Profiles.RenameCommand.Execute(null);
+                    return;
+                }
+                if (ReferenceEquals(box, NewPresetNameBox))
+                {
+                    e.Handled = true;
+                    if (viewModel.Presets.AddPresetCommand.CanExecute(null))
+                        viewModel.Presets.AddPresetCommand.Execute(null);
+                    return;
+                }
+            }
+        }
         e.Handled = true;
         viewModel.SaveCommand.Execute(null);
     }

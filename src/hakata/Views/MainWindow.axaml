@@ -326,9 +326,15 @@
               </StackPanel>
               <StackPanel Classes="optGroup">
                 <TextBlock Classes="field" Text="Preset" VerticalAlignment="Center" Margin="0,0,2,0"
-                           ToolTip.Tip="“· modified” means the tone options were edited by hand after the preset was applied; re-selecting the preset restores them"/>
+                           ToolTip.Tip="“· modified” means the tone options were edited by hand after the preset was applied; click Restore to re-apply the preset"/>
                 <TextBlock Classes="hint" Text="· modified" VerticalAlignment="Center"
                            IsVisible="{Binding Presets.IsModified}"/>
+                <Button x:Name="RestorePresetButton" Content="Restore"
+                        Command="{Binding Presets.RestorePresetCommand}"
+                        IsVisible="{Binding Presets.IsModified}"
+                        Padding="6,1" FontSize="11" VerticalAlignment="Center"
+                        ToolTip.Tip="Re-apply the selected preset's tone options"
+                        AutomationProperties.Name="Restore preset options"/>
                 <ComboBox x:Name="PresetBox" Width="170" PlaceholderText="no preset"
                           AutomationProperties.Name="Translation preset"
                           ItemsSource="{Binding Presets.Items}" SelectedItem="{Binding Presets.SelectedPreset, Mode=TwoWay}"
@@ -454,7 +460,7 @@
                               IsEnabled="{Binding History.CanAct}" ToolTip.Tip="{Binding History.FavoriteText}"
                               AutomationProperties.Name="Favorite this translation"/>
  <c:IconButton x:Name="SpeakButton" Icon="{Binding Speak.SoundIcon}" Classes="paneAction"
- Command="{Binding Speak.ToggleCommand}" IsEnabled="{Binding ExtrasEnabled}"
+ Command="{Binding Speak.ToggleCommand}" IsEnabled="{Binding CanSpeak}"
  ToolTip.Tip="{Binding Speak.SoundTip}"
  AutomationProperties.Name="Read the translation aloud"
  AutomationProperties.HelpText="Ctrl+click renders the translation again instead of replaying the cached clip"/>
@@ -534,6 +540,10 @@
                                     ToolTip.Tip="Close and do not keep these in history"
                                     AutomationProperties.Name="Close word insights"/>
                     </Grid>
+                    <TextBlock x:Name="InsightsDescription" Text="{Binding InsightsDescription}"
+                               Classes="small muted" TextWrapping="Wrap"
+                               Classes.error="{Binding InsightsFailed}"
+                               IsVisible="{Binding InsightsDescription, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
                     <ItemsControl x:Name="InsightsList" ItemsSource="{Binding Insights}">
                       <ItemsControl.ItemTemplate>
                         <DataTemplate x:DataType="models:WordInsight">
@@ -570,8 +580,8 @@
             <!-- the bar keeps its row while hidden: collapsing it moved the footer 6px on every run -->
             <Grid Grid.Row="0" Height="6">
               <ProgressBar IsIndeterminate="True" Height="3" Margin="0,0,0,3" VerticalAlignment="Top"
-                           IsVisible="{Binding IsBusy}" Background="Transparent"
-                           Foreground="{DynamicResource Accent}" AutomationProperties.Name="Translation in progress"/>
+                           IsVisible="{Binding ShowProgress}" Background="Transparent"
+                           Foreground="{DynamicResource Accent}" AutomationProperties.Name="Request in progress"/>
             </Grid>
 
             <!-- bottom margin only: the 6px bar row above already balances it, so the row stays vertically centered -->
@@ -636,9 +646,9 @@
                               ToolTip.Tip="Start a new translation — clears both panes and puts the caret in the source box (Ctrl+N)"
                               AutomationProperties.Name="Start a new translation"/>
                 <c:IconButton x:Name="StopButton" Icon="Stop" Label="Stop" Command="{Binding StopCommand}"
-                              IsVisible="{Binding IsBusy}" Classes="footerAction"
-                              ToolTip.Tip="Stop the running translation (Esc)"
-                              AutomationProperties.Name="Stop the translation"/>
+                              IsVisible="{Binding ShowProgress}" Classes="footerAction"
+                              ToolTip.Tip="Stop the running request (Esc)"
+                              AutomationProperties.Name="Stop the running request"/>
                 <c:IconButton x:Name="TranslateButton" Icon="Translate" IconSize="16" Label="Translate"
                               Command="{Binding TranslateCommand}" IsVisible="{Binding NotBusy}" Padding="12,3"
                               IsEnabled="{Binding HasProvider}"

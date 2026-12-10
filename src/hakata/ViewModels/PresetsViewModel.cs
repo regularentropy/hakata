@@ -97,16 +97,7 @@ public sealed partial class PresetsViewModel : Observable
                 // selecting applies the preset's whole option bundle; the id (not the name) is what
                 // persists, so a later rename cannot silently deselect it. The bundle goes through the
                 // one write path, so it is applied and saved in the same step.
-                Mutate(s =>
-                {
-                    s.Options.Formality = preset.Formality;
-                    s.Options.Complexity = preset.Complexity;
-                    s.Options.Style = preset.Style;
-                    s.Options.SpeakerGender = preset.SpeakerGender;
-                    s.Options.AddresseeGender = preset.AddresseeGender;
-                    s.Options.Preset = preset.Id;
-                });
-                optionsApplied?.Invoke(); // the chrome combos repaint from the settings they now hold
+                ApplyPreset(preset);
             }
             else
             {
@@ -118,9 +109,24 @@ public sealed partial class PresetsViewModel : Observable
         OnPropertyChanged(nameof(HasPreset));
         OnPropertyChanged(nameof(IsModified));
         ClearPresetCommand.NotifyCanExecuteChanged();
+        RestorePresetCommand.NotifyCanExecuteChanged();
         DeletePresetCommand.NotifyCanExecuteChanged();
         RenamePresetCommand.NotifyCanExecuteChanged();
         NotifyMoveAndSave();
+    }
+
+    void ApplyPreset(TranslationPreset preset)
+    {
+        Mutate(s =>
+        {
+            s.Options.Formality = preset.Formality;
+            s.Options.Complexity = preset.Complexity;
+            s.Options.Style = preset.Style;
+            s.Options.SpeakerGender = preset.SpeakerGender;
+            s.Options.AddresseeGender = preset.AddresseeGender;
+            s.Options.Preset = preset.Id;
+        });
+        optionsApplied?.Invoke(); // the chrome combos repaint from the settings they now hold
     }
 
     partial void OnNewPresetNameChanged(string value)
@@ -232,6 +238,15 @@ public sealed partial class PresetsViewModel : Observable
     {
         DeleteArmed = false;
         SelectedPreset = null;
+    }
+
+    /// <summary>Re-applies the selected preset's option bundle when options were edited by hand.</summary>
+    [RelayCommand(CanExecute = nameof(HasPreset))]
+    void RestorePreset()
+    {
+        if (SelectedPreset is not { } preset) return;
+        ApplyPreset(preset);
+        OnPropertyChanged(nameof(IsModified));
     }
 
     bool CanMoveUp => SelectedPreset is { } up && Items.IndexOf(up) > 0;

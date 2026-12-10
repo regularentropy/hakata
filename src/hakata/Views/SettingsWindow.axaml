@@ -422,7 +422,7 @@
                   </ListBox.ItemTemplate>
                 </ListBox>
                 <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-                  <TextBox Text="{Binding NewName, Mode=TwoWay}" PlaceholderText="New profile name"
+                  <TextBox x:Name="NewProfileNameBox" Text="{Binding NewName, Mode=TwoWay}" PlaceholderText="New profile name"
                            AutomationProperties.Name="New profile name"/>
                   <c:IconButton Classes="settings" Grid.Column="1" Icon="PlusThick" Label="Create" Command="{Binding CreateCommand}"
                                
@@ -452,7 +452,7 @@
                                 AutomationProperties.Name="Set as default"/>
                 </StackPanel>
                 <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
-                  <TextBox Text="{Binding RenameName, Mode=TwoWay}" PlaceholderText="Rename the selected profile to…"
+                  <TextBox x:Name="RenameProfileNameBox" Text="{Binding RenameName, Mode=TwoWay}" PlaceholderText="Rename the selected profile to…"
                            AutomationProperties.Name="Rename profile to"/>
                   <c:IconButton Classes="settings" Grid.Column="1" Icon="PencilOutline" Label="Rename" Command="{Binding RenameCommand}"
                                
@@ -503,7 +503,7 @@
             <Border Classes="card page">
               <StackPanel>
                 <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
-                  <TextBox Text="{Binding NewPresetName, Mode=TwoWay}" PlaceholderText="Legal contract"
+                  <TextBox x:Name="NewPresetNameBox" Text="{Binding NewPresetName, Mode=TwoWay}" PlaceholderText="Legal contract"
                            AutomationProperties.Name="Preset name"/>
                   <Button Grid.Column="1" Content="Save as preset" Command="{Binding AddPresetCommand}" Padding="10,4"
                           ToolTip.Tip="Save the name and the current options as a preset; the same name overwrites it"

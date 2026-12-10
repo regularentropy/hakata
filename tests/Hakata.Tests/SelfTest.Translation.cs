@@ -1724,4 +1724,82 @@ public partial class SelfTest
             try { Directory.Delete(dir, recursive: true); } catch { }
         }
     }
+
+    [Fact]
+    public async Task InsightsErrorSetsPanelStateAndResetsOnClose()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "hakata-test-" + Guid.NewGuid().ToString("n"));
+        try
+        {
+            Directory.CreateDirectory(dir);
+            var settings = new AppSettings
+            {
+                Providers = [new ProviderConfig { Name = "p", BaseUrl = "http://stub/v1", ApiKey = "test-key", Model = "mock" }],
+            };
+            var history = new History(dir);
+            using var http = new HttpClient(new FailingHttpHandler(HttpStatusCode.InternalServerError, "insights boom"));
+            var provider = new OpenAiCompatibleProvider(http, settings);
+            using var vm = new TranslateViewModel(new SettingsService(settings), history,
+                new TranslationCoordinator(provider, settings, history), provider, new FakeRecorder(), new FakePlayer());
+
+            vm.InputText = "hello";
+            vm.OutputText = "bonjour";
+            vm.IsStale = false;
+
+            await vm.InsightsAsync();
+
+            Assert.True(vm.InsightsVisible);
+            Assert.True(vm.InsightsFailed);
+            Assert.False(string.IsNullOrEmpty(vm.InsightsDescription));
+            Assert.Equal("Word insights failed", vm.Status);
+            Assert.True(vm.IsError);
+            Assert.False(vm.IsExtraBusy);
+            Assert.False(vm.ShowProgress);
+
+            vm.CloseInsightsCommand.Execute(null);
+            Assert.False(vm.InsightsVisible);
+            Assert.False(vm.InsightsFailed);
+            Assert.Equal("", vm.InsightsDescription);
+        }
+        finally
+        {
+            try { Directory.Delete(dir, recursive: true); } catch { }
+        }
+    }
+
+    [Fact]
+    public void CanSpeakStaysEnabledWhileSpeakingWhenSourceBecomesStale()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "hakata-test-" + Guid.NewGuid().ToString("n"));
+        try
+        {
+            Directory.CreateDirectory(dir);
+            var settings = new AppSettings
+            {
+                Providers = [new ProviderConfig { Name = "p", BaseUrl = "http://stub/v1", ApiKey = "test-key", Model = "mock" }],
+            };
+            var history = new History(dir);
+            var provider = new OpenAiCompatibleProvider(new HttpClient(), settings);
+            using var vm = new TranslateViewModel(new SettingsService(settings), history,
+                new TranslationCoordinator(provider, settings, history), provider, new FakeRecorder(), new FakePlayer());
+
+            vm.InputText = "hello";
+            vm.OutputText = "bonjour";
+            vm.IsStale = false;
+            Assert.True(vm.ExtrasEnabled);
+            Assert.True(vm.CanSpeak);
+
+            vm.Speak.IsSpeaking = true;
+            vm.IsStale = true;
+            Assert.False(vm.ExtrasEnabled);
+            Assert.True(vm.CanSpeak);
+
+            vm.Speak.IsSpeaking = false;
+            Assert.False(vm.CanSpeak);
+        }
+        finally
+        {
+            try { Directory.Delete(dir, recursive: true); } catch { }
+        }
+    }
 }

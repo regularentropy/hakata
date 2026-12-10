@@ -1784,6 +1784,89 @@ public partial class SelfTest
         }
     }
 
+    [AvaloniaFact]
+    public void SettingsWindowEnterInPresetNameInputAddsPresetWithoutSaving()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "hakata-test-" + Guid.NewGuid().ToString("n"));
+        try
+        {
+            Directory.CreateDirectory(dir);
+            var settings = new AppSettings
+            {
+                Providers = [new ProviderConfig { Name = "p", BaseUrl = "https://example.invalid/v1" }],
+            };
+            var vm = new SettingsViewModel(new SettingsService(settings), new HttpClient());
+            var closed = false;
+            vm.CloseRequested += (_, _) => closed = true;
+            var window = new SettingsWindow(vm, new History(dir));
+            window.Show();
+            try
+            {
+                vm.SettingsTab = 5;
+                Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+                var presetBox = window.FindControl<TextBox>("NewPresetNameBox");
+                Assert.NotNull(presetBox);
+                vm.Presets.NewPresetName = "Legal contract";
+                presetBox.Focus();
+                var enter = new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter };
+                presetBox.RaiseEvent(enter);
+                Assert.True(enter.Handled);
+                Assert.False(closed);
+                Assert.Contains(vm.Presets.Items, p => p.Name == "Legal contract");
+
+                vm.SettingsTab = 4;
+                Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+                var newProfileBox = window.FindControl<TextBox>("NewProfileNameBox");
+                Assert.NotNull(newProfileBox);
+                newProfileBox.Focus();
+                var profileEnter = new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter };
+                newProfileBox.RaiseEvent(profileEnter);
+                Assert.True(profileEnter.Handled);
+                Assert.False(closed);
+
+                var renameProfileBox = window.FindControl<TextBox>("RenameProfileNameBox");
+                Assert.NotNull(renameProfileBox);
+                renameProfileBox.Focus();
+                var renameEnter = new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter };
+                renameProfileBox.RaiseEvent(renameEnter);
+                Assert.True(renameEnter.Handled);
+                Assert.False(closed);
+            }
+            finally
+            {
+                window.Close();
+            }
+        }
+        finally
+        {
+            try { Directory.Delete(dir, recursive: true); } catch { }
+        }
+    }
+
+    [AvaloniaFact]
+    public void PresetRestoreReappliesOptions()
+    {
+        var settings = new AppSettings();
+        var gaming = new TranslationPreset { Name = "Gaming", Context = "in-game", Formality = Formality.Informal };
+        settings.Options.Presets.Add(gaming);
+        var applied = 0;
+        var vm = new PresetsViewModel(new SettingsService(settings), () => applied++);
+
+        vm.SelectedPreset = gaming;
+        Assert.False(vm.IsModified);
+        Assert.Equal(Formality.Informal, settings.Options.Formality);
+
+        settings.Options.Formality = Formality.Formal;
+        vm.NoteOptionsEdited();
+        Assert.True(vm.IsModified);
+
+        Assert.True(vm.RestorePresetCommand.CanExecute(null));
+        vm.RestorePresetCommand.Execute(null);
+        Assert.False(vm.IsModified);
+        Assert.Equal(Formality.Informal, settings.Options.Formality);
+        Assert.Equal(2, applied);
+    }
+
     sealed class StubUpdates(UpdateResponse? result) : IUpdateService
     {
         public Task<UpdateResponse?> CheckForUpdates() => Task.FromResult(result);

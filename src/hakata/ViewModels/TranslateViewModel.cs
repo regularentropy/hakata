@@ -70,12 +70,16 @@ public sealed partial class TranslateViewModel : Observable, IDisposable
     [ObservableProperty] private string charCount = "";
     [ObservableProperty] private string detected = "";
     [ObservableProperty] private string alternativesDescription = "";
+    [ObservableProperty] private string insightsDescription = "";
     [ObservableProperty] private List<Alternative> alternatives = [];
     [ObservableProperty] private List<WordInsight> insights = [];
     [ObservableProperty] private bool alternativesVisible;
     [ObservableProperty] private bool alternativesFailed;
     [ObservableProperty] private bool insightsVisible;
+    [ObservableProperty] private bool insightsFailed;
     [ObservableProperty] private bool isBusy;
+    [ObservableProperty] private bool isExtraBusy;
+    int extraBusyCount;
     [ObservableProperty] private bool isError;
     /// <summary>The Settings tab that fixes the current error status, when one applies — makes the
     /// main-window status line a link that opens Settings on that tab.</summary>
@@ -120,6 +124,11 @@ public sealed partial class TranslateViewModel : Observable, IDisposable
         Speak = new(provider, settings, player, history, () => History.Current, () => OutputText,
             message => Status = message, e => IsError = e, AddCost, coordinator, statusDetail: detail => StatusDetail = detail,
             settingsTab: tab => StatusSettingsTab = tab);
+        Speak.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(SpeakViewModel.IsSpeaking))
+                OnPropertyChanged(nameof(CanSpeak));
+        };
     }
 
     /// <summary>
@@ -210,6 +219,7 @@ public sealed partial class TranslateViewModel : Observable, IDisposable
     public bool HasDetected => Detected.Length > 0;
     public bool HasLanguageHint => LanguageHint.Length > 0;
     public bool NotBusy => !IsBusy;
+    public bool ShowProgress => IsBusy || IsExtraBusy;
 
     /// <summary>The status line, unless the shown result is stale — then the reason and the retranslate hint win.</summary>
     public string StatusDisplay => IsStale && !IsBusy ? $"{staleReason} — Ctrl+Enter to retranslate" : Status;
@@ -228,6 +238,10 @@ public sealed partial class TranslateViewModel : Observable, IDisposable
     /// <summary>Alternatives and word insights need a finished translation for the current source:
     /// no output, a live run, or an edited source disables them.</summary>
     public bool ExtrasEnabled => !IsBusy && !IsStale && OutputText.Trim().Length > 0;
+
+    /// <summary>Speaking needs a current translation, except an active playback can always be stopped
+    /// even if the user started editing the source in the meantime.</summary>
+    public bool CanSpeak => ExtrasEnabled || Speak.IsSpeaking;
 
     /// <summary>Providers reject very long prompts; warn before the user waits for a 400.</summary>
     public bool IsLongInput => (InputText?.Length ?? 0) > 20000;
@@ -249,6 +263,7 @@ public sealed partial class TranslateViewModel : Observable, IDisposable
     partial void OnIsStaleChanged(bool value)
     {
         OnPropertyChanged(nameof(ExtrasEnabled));
+        OnPropertyChanged(nameof(CanSpeak));
         OnPropertyChanged(nameof(StatusDisplay));
     }
 
@@ -266,6 +281,7 @@ public sealed partial class TranslateViewModel : Observable, IDisposable
     {
         OnPropertyChanged(nameof(OutputHintVisible));
         OnPropertyChanged(nameof(ExtrasEnabled));
+        OnPropertyChanged(nameof(CanSpeak));
     }
 
     public bool HasTranslitSource => TranslitSource.Length > 0;
@@ -281,9 +297,13 @@ public sealed partial class TranslateViewModel : Observable, IDisposable
     partial void OnIsBusyChanged(bool value)
     {
         OnPropertyChanged(nameof(NotBusy));
+        OnPropertyChanged(nameof(ShowProgress));
         OnPropertyChanged(nameof(ExtrasEnabled));
+        OnPropertyChanged(nameof(CanSpeak));
         OnPropertyChanged(nameof(StatusDisplay));
     }
+
+    partial void OnIsExtraBusyChanged(bool value) => OnPropertyChanged(nameof(ShowProgress));
 
     partial void OnSourceTextChanged(string? value) => OnLanguageInputChanged();
     partial void OnTargetTextChanged(string? value) => OnLanguageInputChanged();
@@ -355,6 +375,8 @@ public sealed partial class TranslateViewModel : Observable, IDisposable
         AlternativesDescription = "";
         Insights = [];
         InsightsVisible = false;
+        InsightsFailed = false;
+        InsightsDescription = "";
         Detected = "";
         TranslitSource = "";
         TranslitTarget = "";
@@ -484,6 +506,8 @@ public sealed partial class TranslateViewModel : Observable, IDisposable
         AlternativesFailed = false;
         Alternatives = [];
         AlternativesDescription = $"Asking for {settings.Options.AlternativesCount} alternatives…";
+        extraBusyCount++;
+        IsExtraBusy = true;
         try
         {
             var (description, items) = await BilledAsync(entry, source, output, u => coordinator.AlternativesAsync(source, output, from, to, u));
@@ -507,6 +531,10 @@ public sealed partial class TranslateViewModel : Observable, IDisposable
             IsError = true;
             StatusSettingsTab = ProviderErrors.SettingsTabFor(ex);
         }
+        finally
+        {
+            if (--extraBusyCount == 0) IsExtraBusy = false;
+        }
     }
 
     [RelayCommand]
@@ -516,28 +544,44 @@ public sealed partial class TranslateViewModel : Observable, IDisposable
         // same as alternatives: the entry captured at the start owns the bill, not whatever is current later
         var entry = History.Current;
         InsightsVisible = true;
+        InsightsFailed = false;
         Insights = [];
+        InsightsDescription = "Asking for word insights…";
         Status = "Reading the nuance…";
+        extraBusyCount++;
+        IsExtraBusy = true;
         try
         {
             var insights = await BilledAsync(entry, source, output, u => coordinator.InsightsAsync(source, output, from, to, u));
             if (settings.SaveExtras) History.SaveInsights(entry, insights);
             if (!ReferenceEquals(entry, History.Current)) return; // the panes show another entry now
+            InsightsDescription = "";
             Insights = insights;
             InsightsVisible = insights.Count > 0;
             Status = insights.Count == 0 ? "No insights returned" : $"{insights.Count} words with variants";
         }
         catch (OperationCanceledException)
         {
-            if (ReferenceEquals(entry, History.Current)) Status = "Word insights cancelled";
+            if (ReferenceEquals(entry, History.Current))
+            {
+                InsightsDescription = "";
+                InsightsVisible = false;
+                Status = "Word insights cancelled";
+            }
         }
         catch (Exception ex)
         {
             if (!ReferenceEquals(entry, History.Current)) return;
-            Status = ProviderErrors.StatusMessage(ex, "Word insights", settings.Route(Chrome.Tier).BaseUrl);
+            InsightsFailed = true;
+            InsightsDescription = ProviderErrors.StatusMessage(ex, "Word insights", settings.Route(Chrome.Tier).BaseUrl);
+            Status = "Word insights failed";
             StatusDetail = ex.Message;
             IsError = true;
             StatusSettingsTab = ProviderErrors.SettingsTabFor(ex);
+        }
+        finally
+        {
+            if (--extraBusyCount == 0) IsExtraBusy = false;
         }
     }
 
@@ -573,6 +617,8 @@ public sealed partial class TranslateViewModel : Observable, IDisposable
     {
         InsightsVisible = false;
         Insights = [];
+        InsightsFailed = false;
+        InsightsDescription = "";
         History.SaveInsights(History.Current, []);
     }
 
