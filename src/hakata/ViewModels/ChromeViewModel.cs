@@ -85,6 +85,12 @@ public sealed partial class ChromeViewModel : Observable
     {
         var next = ThemeUi.Next(settings.Theme);
         Persist(s => s.Theme = next);
+        SyncTheme();
+    }
+
+    /// <summary>Re-applies the stored theme and refreshes the header icon (e.g. after Settings → Display changed it).</summary>
+    public void SyncTheme()
+    {
         ThemeIcon = ThemeUi.Apply(settings.Theme);
         OnPropertyChanged(nameof(Theme));
     }

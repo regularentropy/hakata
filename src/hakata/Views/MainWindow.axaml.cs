@@ -335,6 +335,7 @@ public partial class MainWindow : Window, TranslateViewModel.IKeyboardHost
         // a status-link click opens the dialog on the tab the error names
         if (tab is { } t && window.DataContext is SettingsViewModel vm) vm.SettingsTab = t;
         await window.ShowDialog(this);
+        ViewModel.Chrome.SyncTheme();
         ViewModel.Chrome.SidebarWidth = settingsService.Settings.SidebarWidth; // a width reset in Display applies at once
         ViewModel.RefreshProviderLabel();
         ViewModel.Presets.Reload(); // the Settings window's Presets tab may have added, renamed, reordered or imported presets

@@ -27,11 +27,13 @@ public sealed partial class ProviderRow : Observable
         apiKey = config.ApiKey;
         model = config.Model;
         foreach (var id in config.ExtraModels ?? []) ExtraModels.Add(new ExtraModelRow(this, id));
+        extraModelsExpanded = ExtraModels.Count > 0;
         // after the seeding loop, so construction itself fires nothing
         Models.CollectionChanged += (_, _) => allChatIds = null; // a refilled listing invalidates the cache
         ExtraModels.CollectionChanged += (_, _) =>
         {
             allChatIds = null;
+            OnPropertyChanged(nameof(ExtraModelsHeader));
             owner.OnExtraModelsChanged();
         };
     }
@@ -42,6 +44,7 @@ public sealed partial class ProviderRow : Observable
 
     /// <summary>This provider's default model: what a slot naming it and no model sends.</summary>
     [ObservableProperty] private string? model;
+    [ObservableProperty] private bool extraModelsExpanded;
 
     /// <summary>What this provider's /models listing answered; the pickers offer these ids.</summary>
     public ObservableCollection<string> Models { get; } = [];
@@ -70,6 +73,11 @@ public sealed partial class ProviderRow : Observable
 
     /// <summary>The hand-entered optional models: the pickers offer them even when /models doesn't list them.</summary>
     public ObservableCollection<ExtraModelRow> ExtraModels { get; } = [];
+
+    public bool HasExtraModels => ExtraModels.Count > 0;
+    public string ExtraModelsHeader => ExtraModels.Count == 0
+        ? "Additional models"
+        : $"Additional models ({ExtraModels.Count})";
 
     IReadOnlyList<string>? allChatIds;
 

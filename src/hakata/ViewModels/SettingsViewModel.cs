@@ -30,6 +30,7 @@ public sealed partial class SettingsViewModel : Observable
     [ObservableProperty] private bool transliteration;
     [ObservableProperty] private decimal transliterationMaxChars;
     [ObservableProperty] private decimal sidebarWidth;
+    [ObservableProperty] private ThemeChoice selectedTheme;
     [ObservableProperty] private bool transliterationOnSource;
     [ObservableProperty] private bool saveExtras;
     [ObservableProperty] private decimal alternativesCount;
@@ -48,12 +49,21 @@ public sealed partial class SettingsViewModel : Observable
     /// so those writes never mark the dialog dirty.</summary>
     bool loading;
 
+    public sealed record ThemeChoice(ThemeMode Value, string Label);
+
+    public static IReadOnlyList<ThemeChoice> ThemeChoices { get; } =
+    [
+        new(ThemeMode.System, "Follow OS"),
+        new(ThemeMode.Light, "Light"),
+        new(ThemeMode.Dark, "Dark"),
+    ];
+
     // the persisted fields of this VM; Error/IsError/IsDirty/SettingsTab and the URL hints are not edits
     static readonly HashSet<string> EditableProperties = new(StringComparer.Ordinal)
     {
         nameof(SpeechUrl), nameof(SoundVoice), nameof(SoundUrl), nameof(SpeechPricePerMinute),
         nameof(SoundPricePerMChars), nameof(CacheSound), nameof(SoundCacheEntries), nameof(Transliteration),
-        nameof(TransliterationMaxChars), nameof(SidebarWidth), nameof(TransliterationOnSource),
+        nameof(TransliterationMaxChars), nameof(SidebarWidth), nameof(SelectedTheme), nameof(TransliterationOnSource),
         nameof(SaveExtras), nameof(AlternativesCount),
     };
 
@@ -144,6 +154,7 @@ public sealed partial class SettingsViewModel : Observable
         saveExtras = settings.SaveExtras;
         alternativesCount = settings.Options.AlternativesCount;
         sidebarWidth = (decimal)settings.SidebarWidth;
+        selectedTheme = ThemeChoices.FirstOrDefault(t => t.Value == settings.Theme) ?? ThemeChoices[0];
         Providers = new ProvidersViewModel(this, http, settings);
         Slots = new SlotsViewModel(this, settings);
         Profiles = new ProfilesViewModel(refresh: false);
@@ -387,6 +398,8 @@ public sealed partial class SettingsViewModel : Observable
         settings.SaveExtras = SaveExtras;
         settings.Options.AlternativesCount = (int)AlternativesCount;
         settings.CheckUpdatesOnLaunch = About.AutoCheck;
+        settings.Theme = SelectedTheme.Value;
+        ThemeUi.Apply(settings.Theme);
         settings.SidebarWidth = Math.Clamp((double)SidebarWidth, AppSettings.MinSidebarWidth, AppSettings.MaxSidebarWidth);
         settings.SettingsTab = Math.Clamp(SettingsTab, 0, AppSettings.SettingsTabCount - 1);
         // the catalog price lands only at save time: Cancel leaves the live prices untouched.

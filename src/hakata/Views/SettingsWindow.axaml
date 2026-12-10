@@ -3,6 +3,7 @@
         xmlns:c="using:Hakata.Controls"
         xmlns:conv="using:Avalonia.Data.Converters"
         xmlns:infra="using:Hakata.Infrastructure"
+        xmlns:mi="using:Material.Icons.Avalonia"
         xmlns:m="using:Hakata.Models"
         xmlns:vm="using:Hakata.ViewModels"
         x:Class="Hakata.Views.SettingsWindow"
@@ -54,7 +55,7 @@
                     <!-- one caption over each field: a filled row has no placeholder left to say what it is.
                          The URL gets its own full row: at the window's minimum width the old three-column
                          layout squeezed it to about 120px. -->
-                    <Grid ColumnDefinitions="*,12,*,Auto" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto"
+                    <Grid ColumnDefinitions="*,12,*,Auto" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto"
                           RowSpacing="4">
                       <TextBlock Grid.Row="0" Grid.Column="0" Classes="field" Text="Name"/>
                       <TextBlock Grid.Row="0" Grid.Column="2" Classes="field" Text="Default model"/>
@@ -85,29 +86,40 @@
                                  IsVisible="{Binding HttpWarn, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}"
                                  Classes="hint error"
                                  AutomationProperties.Name="HTTP warning"/>
-                      <TextBlock Grid.Row="8" Grid.Column="0" Grid.ColumnSpan="3" Classes="field"
-                                 Text="Additional models"/>
-                      <ItemsControl Grid.Row="9" Grid.Column="0" Grid.ColumnSpan="4" ItemsSource="{Binding ExtraModels}">
-                        <ItemsControl.ItemTemplate>
-                          <DataTemplate x:DataType="vm:ProviderRow+ExtraModelRow">
-                            <Grid ColumnDefinitions="*,Auto" Margin="0,0,0,4">
-                              <AutoCompleteBox Text="{Binding Id, Mode=TwoWay}"
-                                               ItemFilter="{x:Static infra:FuzzyMatch.Predicate}"
-                                               ItemsSource="{Binding Models}" MinimumPrefixLength="0"
-                                               PlaceholderText="model id the provider accepts but may not list"
-                                               ToolTip.Tip="Offered in the model pickers only — nothing retries or falls back to it on its own."
-                                               AutomationProperties.Name="Optional model"/>
-                              <c:IconButton Grid.Column="1" Icon="Close" Command="{Binding RemoveCommand}"
-                                            Margin="5,0,0,0"
-                                            ToolTip.Tip="Remove this optional model" AutomationProperties.Name="Remove optional model"/>
-                            </Grid>
-                          </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                      </ItemsControl>
-                      <c:IconButton Classes="settings" Grid.Row="10" Grid.Column="0" Icon="PlusThick" Label="Add model"
-                                    Command="{Binding AddExtraModelCommand}" HorizontalAlignment="Left"
-                                    ToolTip.Tip="Offer another model id in the pickers even when /models doesn't list it"
-                                    AutomationProperties.Name="Add optional model"/>
+                      <StackPanel Grid.Row="8" Grid.Column="0" Grid.ColumnSpan="4" Spacing="4" Margin="0,2,0,0">
+                        <ToggleButton Classes="disclosure" Padding="0,2" HorizontalAlignment="Left"
+                                      IsChecked="{Binding ExtraModelsExpanded, Mode=TwoWay}"
+                                      AutomationProperties.Name="Toggle additional models">
+                          <StackPanel Orientation="Horizontal" Spacing="4">
+                            <mi:MaterialIcon Kind="ChevronRight" IconSize="15" IsVisible="{Binding !ExtraModelsExpanded}"/>
+                            <mi:MaterialIcon Kind="ChevronDown" IconSize="15" IsVisible="{Binding ExtraModelsExpanded}"/>
+                            <TextBlock Classes="field" Text="{Binding ExtraModelsHeader}" VerticalAlignment="Center"/>
+                          </StackPanel>
+                        </ToggleButton>
+                        <StackPanel Spacing="4" IsVisible="{Binding ExtraModelsExpanded}">
+                          <ItemsControl ItemsSource="{Binding ExtraModels}">
+                            <ItemsControl.ItemTemplate>
+                              <DataTemplate x:DataType="vm:ProviderRow+ExtraModelRow">
+                                <Grid ColumnDefinitions="*,Auto" Margin="0,0,0,4">
+                                  <AutoCompleteBox Text="{Binding Id, Mode=TwoWay}"
+                                                   ItemFilter="{x:Static infra:FuzzyMatch.Predicate}"
+                                                   ItemsSource="{Binding Models}" MinimumPrefixLength="0"
+                                                   PlaceholderText="model id the provider accepts but may not list"
+                                                   ToolTip.Tip="Offered in the model pickers only — nothing retries or falls back to it on its own."
+                                                   AutomationProperties.Name="Optional model"/>
+                                  <c:IconButton Grid.Column="1" Icon="Close" Command="{Binding RemoveCommand}"
+                                                Margin="5,0,0,0"
+                                                ToolTip.Tip="Remove this optional model" AutomationProperties.Name="Remove optional model"/>
+                                </Grid>
+                              </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                          </ItemsControl>
+                          <c:IconButton Classes="settings" Icon="PlusThick" Label="Add model"
+                                        Command="{Binding AddExtraModelCommand}" HorizontalAlignment="Left"
+                                        ToolTip.Tip="Offer another model id in the pickers even when /models doesn't list it"
+                                        AutomationProperties.Name="Add optional model"/>
+                        </StackPanel>
+                      </StackPanel>
                     </Grid>
                   </Border>
                 </DataTemplate>
@@ -139,6 +151,8 @@
               <c:HelpDot
                   Explanation="Each quality tier — Basic, Standard, Best — maps onto a provider and a model. Every picker lists all providers: an id only one provider offers stays bare, an id two of them offer is written 'provider · model'. An empty field uses the first provider and its own model. Detect and transliteration stay on Basic (they are small jobs), while alternatives and word insights follow the tier you translated with."/>
             </StackPanel>
+            <TextBlock Classes="hint"
+                       Text="Map each quality tier to a provider · model. Leave empty to use the first provider's default model."/>
 
             <c:SettingsSection Header="Per-quality model overrides (optional)" Spacing="6">
                 <Grid Classes="fieldRow" ColumnDefinitions="76,*,170" RowDefinitions="Auto,Auto,Auto,Auto" RowSpacing="4">
@@ -206,6 +220,8 @@
               <c:HelpDot
                   Explanation="The mic button in the source toolbar posts your recording to /audio/transcriptions. The sound button in the translation toolbar posts the translation to /audio/speech and plays what comes back. Both use the provider picked in each field below, and derive the URL from it when the field is empty."/>
             </StackPanel>
+            <TextBlock Classes="hint"
+                       Text="Microphone transcription (/audio/transcriptions) and read-aloud (/audio/speech); endpoints derive from the provider when empty."/>
 
             <c:SettingsSection Header="Speech to text">
               <StackPanel Spacing="8">
@@ -303,6 +319,22 @@
                   Explanation="Theme: the ☀ button in the main window header. Transliteration adds a Latin-letter line under texts in Cyrillic, Arabic, CJK, kana, Hangul, Indic or Thai: it is one extra request per run after the translation lands, and Latin-to-Latin pairs are skipped."/>
             </StackPanel>
 
+            <c:SettingsSection Header="Appearance">
+              <Grid Classes="fieldRow" ColumnDefinitions="76,170">
+                <TextBlock Text="Theme" Classes="tier" VerticalAlignment="Center"/>
+                <ComboBox x:Name="ThemeBox" Grid.Column="1"
+                          ItemsSource="{x:Static vm:SettingsViewModel.ThemeChoices}"
+                          SelectedItem="{Binding SelectedTheme, Mode=TwoWay}"
+                          AutomationProperties.Name="Application theme">
+                  <ComboBox.ItemTemplate>
+                    <DataTemplate x:DataType="vm:SettingsViewModel+ThemeChoice">
+                      <TextBlock Text="{Binding Label}"/>
+                    </DataTemplate>
+                  </ComboBox.ItemTemplate>
+                </ComboBox>
+              </Grid>
+            </c:SettingsSection>
+
             <c:SettingsSection Header="Transliteration">
               <StackPanel Spacing="8">
                 <CheckBox x:Name="TransliterationToggle" IsChecked="{Binding Transliteration, Mode=TwoWay}"
@@ -387,6 +419,8 @@
               <c:HelpDot
                   Explanation="A profile is a separate data folder under the app's profiles/ directory: its own history, settings and keys. The 'built-in' row is the default profile and cannot be renamed or deleted. The 'default' chip marks the profile a plain launch opens, 'running here' is this instance. Select a row, then Switch loads that profile in this window — double-clicking a row does the same. A row marked 'running elsewhere' is open in another instance."/>
             </StackPanel>
+            <TextBlock Classes="hint"
+                       Text="Changes on this page apply immediately (Cancel does not undo them)."/>
 
             <Border Classes="card page">
               <StackPanel>
@@ -480,6 +514,8 @@
               <c:HelpDot
                   Explanation="A preset is a named bundle of translation options: the context text plus formality, complexity, style and the two genders. Selecting one applies all of it in the main window. Rename, reorder, import and export here."/>
             </StackPanel>
+            <TextBlock Classes="hint"
+                       Text="Changes on this page apply immediately (Cancel does not undo them)."/>
 
             <Border Classes="card page">
               <StackPanel>
