@@ -56,7 +56,7 @@ public partial class UpdaterWindow : Window
             if (line.Kind == NoteLineKind.Blank) continue;
 
             if (line.Kind == NoteLineKind.Bullet)
-                box.Inlines.Add(new Run(new string(' ', line.Indent) + "•  "));
+                box.Inlines.Add(new Run("•  "));
 
             var heading = line.Kind == NoteLineKind.Heading;
             foreach (var run in line.Runs)

@@ -1,4 +1,3 @@
-using System;
 using System.Collections.Generic;
 using System.Net;
 using System.Text;
@@ -11,7 +10,7 @@ internal enum NoteLineKind { Blank, Paragraph, Heading, Bullet }
 /// <summary>A piece of one line: plain, bold, or a link (<see cref="Url"/> set, label in <see cref="Text"/>).</summary>
 internal sealed record NoteRun(string Text, bool Bold = false, string? Url = null);
 
-internal sealed record NoteLine(NoteLineKind Kind, IReadOnlyList<NoteRun> Runs, int Level = 0, int Indent = 0);
+internal sealed record NoteLine(NoteLineKind Kind, IReadOnlyList<NoteRun> Runs, int Level = 0);
 
 /// <summary>
 /// Turns a GitHub release body (markdown) into a small document the update window draws itself:
@@ -28,52 +27,43 @@ internal static partial class ReleaseNotesFormatter
     internal static IReadOnlyList<NoteLine> Parse(string? markdown)
     {
         var fallback = new[] { new NoteLine(NoteLineKind.Paragraph, [new NoteRun(NoNotes)]) };
-        if (string.IsNullOrWhiteSpace(markdown)) return fallback;
-
-        var text = markdown.Length > MaxBodyLength ? markdown[..MaxBodyLength] : markdown;
-
-        // control characters other than newline/tab never belong in notes
-        var clean = new StringBuilder(text.Length);
-        foreach (var c in text)
-            if (c is '\n' or '\r' or '\t' || c >= ' ') clean.Append(c);
-
-        text = clean.ToString().Replace("\r\n", "\n").Replace('\r', '\n');
+        var text = string.IsNullOrWhiteSpace(markdown) ? NoNotes : Sanitise(markdown);
+        text = text.Replace("\r\n", "\n").Replace('\r', '\n');
 
         // a comment spans lines, so it goes before the body is split into them
         text = HtmlComment().Replace(text, string.Empty);
-        text = LineBreak().Replace(text, "\n");
-        // any other tag is markup only (an autolink like <https://x> is not one)
-        text = HtmlTag().Replace(text, string.Empty);
 
         var lines = new List<NoteLine>();
-        var blanks = 1; // starts at 1 so leading blank lines are dropped
-        foreach (var raw in text.Split('\n'))
+        // starts at 1 so the first blank line cannot open the box with a gap
+        var blanks = 1;
+        foreach (var paragraph in text.Split('\n'))
         {
-            var line = raw.TrimEnd();
-            if (line.Length == 0)
+            var line = MarkdownQuote().Replace(paragraph, string.Empty);
+
+            if (string.IsNullOrWhiteSpace(line))
             {
-                if (++blanks > 1) continue; // one blank line between blocks, never more
+                // one blank line between blocks, never more
+                if (++blanks > 1) continue;
                 lines.Add(new NoteLine(NoteLineKind.Blank, []));
                 continue;
             }
-            if (Rule().IsMatch(line) || Fence().IsMatch(line) || TableSeparator().IsMatch(line)) continue;
+
+            if (MarkdownRule().IsMatch(line)) continue;
+
             blanks = 0;
 
-            line = Quote().Replace(line, string.Empty);
-
-            var heading = Heading().Match(line);
+            var heading = MarkdownHeading().Match(line);
             if (heading.Success)
             {
                 lines.Add(new NoteLine(NoteLineKind.Heading, Inline(heading.Groups["text"].Value),
-                    Level: heading.Groups["hashes"].Length));
+                    Level: heading.Groups["hashes"].Value.Length));
                 continue;
             }
 
-            var bullet = Bullet().Match(line);
+            var bullet = MarkdownBullet().Match(line);
             if (bullet.Success)
             {
-                lines.Add(new NoteLine(NoteLineKind.Bullet, Inline(line[bullet.Length..]),
-                    Indent: bullet.Groups["indent"].Length));
+                lines.Add(new NoteLine(NoteLineKind.Bullet, Inline(line[bullet.Length..])));
                 continue;
             }
 
@@ -91,75 +81,98 @@ internal static partial class ReleaseNotesFormatter
         foreach (var line in Parse(markdown))
         {
             if (sb.Length > 0) sb.Append('\n');
-            if (line.Kind == NoteLineKind.Bullet) sb.Append(' ', line.Indent).Append("• ");
+            if (line.Kind == NoteLineKind.Bullet) sb.Append("• ");
             foreach (var run in line.Runs)
                 sb.Append(run.Url is null || run.Url == run.Text ? run.Text : $"{run.Text} ({run.Url})");
         }
-        return sb.ToString();
+        return sb.ToString().Trim();
     }
 
-    static List<NoteRun> Inline(string line)
+    static string Sanitise(string markdown)
+    {
+        var text = markdown.Length > MaxBodyLength ? markdown[..MaxBodyLength] : markdown;
+
+        var clean = new StringBuilder(text.Length);
+        foreach (var c in text)
+        {
+            if (c is '\n' or '\r' or '\t' || c >= ' ')
+                clean.Append(c);
+        }
+
+        return clean.ToString();
+    }
+
+    static List<NoteRun> Inline(string text)
     {
         var runs = new List<NoteRun>();
         var index = 0;
-        foreach (Match m in InlineToken().Matches(line))
+
+        foreach (Match match in InlineToken().Matches(text))
         {
-            AddText(runs, line[index..m.Index]);
-            index = m.Index + m.Length;
-            if (m.Groups["alt"].Success) AddText(runs, m.Groups["alt"].Value); // an image: only its description survives
-            else if (m.Groups["label"].Success)
-                runs.Add(new NoteRun(WebUtility.HtmlDecode(m.Groups["label"].Value), Url: m.Groups["url"].Value));
-            else if (m.Groups["auto"].Success)
-                runs.Add(new NoteRun(m.Groups["auto"].Value, Url: m.Groups["auto"].Value));
-            else if (m.Groups["code"].Success) AddText(runs, m.Groups["code"].Value);
-            else if (m.Groups["bold"].Success) runs.Add(new NoteRun(WebUtility.HtmlDecode(m.Groups["bold"].Value), Bold: true));
+            AddText(runs, WebUtility.HtmlDecode(text[index..match.Index]));
+            index = match.Index + match.Length;
+
+            if (match.Groups["alt"].Success)
+            {
+                // an image is a picture this dialog cannot show, so only its description survives
+                AddText(runs, match.Groups["alt"].Value);
+            }
+            else if (match.Groups["label"].Success)
+            {
+                runs.Add(new NoteRun(WebUtility.HtmlDecode(match.Groups["label"].Value), Url: match.Groups["url"].Value));
+            }
+            else if (match.Groups["auto"].Success)
+            {
+                runs.Add(new NoteRun(match.Groups["auto"].Value, Url: match.Groups["auto"].Value));
+            }
+            else if (match.Groups["br"].Success)
+            {
+                AddText(runs, "\n");
+            }
+            else if (match.Groups["code"].Success)
+            {
+                AddText(runs, WebUtility.HtmlDecode(match.Groups["code"].Value));
+            }
+            else if (match.Groups["bold"].Success)
+            {
+                runs.Add(new NoteRun(WebUtility.HtmlDecode(match.Groups["bold"].Value), Bold: true));
+            }
+
+            // anything else is an HTML tag: markup only, so it is dropped
         }
-        AddText(runs, line[index..]);
+
+        AddText(runs, WebUtility.HtmlDecode(text[index..]));
         return runs;
     }
 
     static void AddText(List<NoteRun> runs, string text)
     {
-        text = WebUtility.HtmlDecode(Italic().Replace(text, "${text}"));
         if (text.Length > 0) runs.Add(new NoteRun(text));
     }
 
     [GeneratedRegex(@"<!--.*?-->", RegexOptions.Singleline)]
     private static partial Regex HtmlComment();
 
-    [GeneratedRegex(@"<br\s*/?>", RegexOptions.IgnoreCase)]
-    private static partial Regex LineBreak();
-
-    [GeneratedRegex(@"</?(?!(?:https?|mailto):)[a-zA-Z][^>\n]*>")]
-    private static partial Regex HtmlTag();
-
-    [GeneratedRegex(@"^[ \t]{0,3}(?:(?:-[ \t]*){3,}|(?:\*[ \t]*){3,}|(?:_[ \t]*){3,})$")]
-    private static partial Regex Rule();
-
-    [GeneratedRegex(@"^[ \t]{0,3}(?:```|~~~)")]
-    private static partial Regex Fence();
-
-    [GeneratedRegex(@"^[ \t]*\|?[ \t]*:?-{2,}:?[ \t]*(?:\|[ \t]*:?-{2,}:?[ \t]*)*\|?[ \t]*$")]
-    private static partial Regex TableSeparator();
-
-    [GeneratedRegex(@"^(?:[ \t]{0,3}>[ \t]?)+")]
-    private static partial Regex Quote();
-
-    [GeneratedRegex(@"^[ \t]{0,3}(?<hashes>#{1,6})[ \t]+(?<text>.+?)(?:[ \t]+#+)?[ \t]*$")]
-    private static partial Regex Heading();
-
-    [GeneratedRegex(@"^(?<indent>[ \t]*)[-*+][ \t]+")]
-    private static partial Regex Bullet();
-
     [GeneratedRegex(
         @"!\[(?<alt>[^\]]*)\]\([^)]*\)"
         + @"|\[(?<label>[^\]]+)\]\((?<url>[^)\s]+)(?:\s+""[^""]*"")?\)"
         + @"|<(?<auto>(?:https?|mailto):[^>\s]+)>"
+        + @"|(?<br><br\s*/?>)"
+        + @"|(?<tag></?[a-zA-Z][^>\n]*>)"
         + @"|`(?<code>[^`\n]+)`"
-        + @"|\*\*(?<bold>.+?)\*\*|__(?<bold>.+?)__",
+        + @"|\*\*(?<bold>.+?)\*\*",
         RegexOptions.IgnoreCase)]
     private static partial Regex InlineToken();
 
-    [GeneratedRegex(@"(?<![\w*])\*(?!\s)(?<text>[^*\n]+?)(?<!\s)\*(?![\w*])")]
-    private static partial Regex Italic();
+    [GeneratedRegex(@"^[ \t]{0,3}(?:(?:-[ \t]*){3,}|(?:\*[ \t]*){3,}|(?:_[ \t]*){3,})$")]
+    private static partial Regex MarkdownRule();
+
+    [GeneratedRegex(@"^[ \t]{0,3}(?<hashes>#{1,6})[ \t]+(?<text>.+?)(?:[ \t]+#+)?[ \t]*$")]
+    private static partial Regex MarkdownHeading();
+
+    [GeneratedRegex(@"^[ \t]{0,3}>[ \t]?")]
+    private static partial Regex MarkdownQuote();
+
+    [GeneratedRegex(@"^[ \t]*[-*+][ \t]+")]
+    private static partial Regex MarkdownBullet();
 }

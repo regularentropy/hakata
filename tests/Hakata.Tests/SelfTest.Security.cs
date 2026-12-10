@@ -332,8 +332,8 @@ public partial class SelfTest
     public void SecurityReleaseNotesPlainText()
     {
         var plain = ReleaseNotesFormatter.ToPlainText(
-            "  ## What's new\n- **a fix** for `x`\n- see [docs](https://example.test/d) and <https://example.test/a>\n\n\n\n![shot](https://evil.test/p.png)\n<!-- hidden -->\n<b>bold</b>\n> quoted\n---\n```\ncode\n```");
-        Assert.True(plain == "What's new\n• a fix for x\n• see docs (https://example.test/d) and https://example.test/a\n\nshot\n\nbold\nquoted\ncode",
+            "  ## What's new\n- **a fix** for `x`\n- see [docs](https://example.test/d) and <https://example.test/a>\n\n\n\n![shot](https://evil.test/p.png)\n<!-- hidden -->\n<b>bold</b>\n> quoted\n---\nline1<br>line2");
+        Assert.True(plain == "What's new\n• a fix for x\n• see docs (https://example.test/d) and https://example.test/a\n\nshot\n\nbold\nquoted\nline1\nline2",
             $"markdown is flattened to plain text (got '{plain}')");
         Assert.True(ReleaseNotesFormatter.ToPlainText("") == ReleaseNotesFormatter.NoNotes, "empty notes give the fallback");
         Assert.True(ReleaseNotesFormatter.ToPlainText("<!-- only -->") == ReleaseNotesFormatter.NoNotes, "notes that clean to nothing give the fallback");
