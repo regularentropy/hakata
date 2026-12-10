@@ -123,6 +123,11 @@ public sealed partial class SpeakViewModel : Observable, IDisposable
         {
             return null; // a cancel during export is a stopped export, not a stuck "Rendering speech…"
         }
+        catch (Exception ex)
+        {
+            ReportError(ex);
+            return null;
+        }
     }
 
     /// <summary>Renders the clip, bills it to <paramref name="entry"/> and stores it when the cache is
@@ -153,6 +158,15 @@ public sealed partial class SpeakViewModel : Observable, IDisposable
     /// naming it in an error must never throw inside the error handler.</summary>
     string? RequestUrl() => ProviderErrors.SafeUrl(() =>
         ProviderUrls.OrOverride(settings.SoundUrl, ProviderUrls.SpeakUrl(settings.SoundRoute.BaseUrl)));
+
+    void ReportError(Exception ex)
+    {
+        // a status line that names the fix; the raw provider detail stays on the tooltip
+        status(ProviderErrors.StatusMessage(ex, "Sound", RequestUrl()));
+        setError(true);
+        statusDetail?.Invoke(ex.Message);
+        settingsTab?.Invoke(ProviderErrors.SettingsTabFor(ex));
+    }
 
     async Task Run(bool force)
     {
@@ -200,11 +214,7 @@ public sealed partial class SpeakViewModel : Observable, IDisposable
         }
         catch (Exception ex)
         {
-            setError(true);
-            // a status line that names the fix; the raw provider detail stays on the tooltip
-            status(ProviderErrors.StatusMessage(ex, "Sound", RequestUrl()));
-            statusDetail?.Invoke(ex.Message);
-            settingsTab?.Invoke(ProviderErrors.SettingsTabFor(ex));
+            ReportError(ex);
         }
         finally
         {

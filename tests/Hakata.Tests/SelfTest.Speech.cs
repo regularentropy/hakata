@@ -873,4 +873,37 @@ public partial class SelfTest
             try { File.Delete(path); } catch (Exception) { }
         }
     }
+
+    sealed class FailingSpeechHandler : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            Task.FromResult(new HttpResponseMessage(HttpStatusCode.InternalServerError) { Content = new StringContent("tts boom") });
+    }
+
+    /// <summary>ClipForExportAsync catches provider errors and surfaces them on the status bar instead of
+    /// letting them escape to SafeUi.Guard.</summary>
+    [Fact]
+    public async Task SpeakExportErrorReportsToUi()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "hakata-test-" + Guid.NewGuid().ToString("n"));
+        var settings = new AppSettings
+        {
+            Providers = [new ProviderConfig { Name = "p", BaseUrl = "http://stub/v1", ApiKey = "test-key", Model = "mock" }],
+        };
+        var history = new History(dir);
+        using var http = new HttpClient(new FailingSpeechHandler());
+        var provider = new OpenAiCompatibleProvider(http, settings);
+        var vm = new TranslateViewModel(new SettingsService(settings), history,
+            new TranslationCoordinator(provider, settings, history), provider, new FakeRecorder(), new FakePlayer());
+        try
+        {
+            vm.OutputText = "Hallo";
+            var clip = await vm.Speak.ClipForExportAsync();
+            Assert.True(clip is null, "speak export error: returns null on provider failure");
+            Assert.True(vm.IsError, "speak export error: sets IsError");
+            Assert.True(!string.IsNullOrEmpty(vm.Status), "speak export error: sets Status");
+            Assert.True(!string.IsNullOrEmpty(vm.StatusDetail), "speak export error: sets StatusDetail");
+        }
+        finally { try { Directory.Delete(dir, true); } catch (Exception) { } }
+    }
 }

@@ -255,6 +255,7 @@ public sealed partial class TranslateViewModel : Observable, IDisposable
     partial void OnStatusChanged(string value)
     {
         OnPropertyChanged(nameof(StatusDisplay));
+        IsError = false; // every new status starts non-error; an error sets it right after
         StatusDetail = null; // every new status carries its own tooltip; an error sets the raw one right after
         StatusSettingsTab = null; // and its own fix target; an error sets it right after
     }
@@ -434,9 +435,9 @@ public sealed partial class TranslateViewModel : Observable, IDisposable
         {
             if (myRun != run) return; // a superseded run's failure belongs to nobody
             if (myRun != shown) return; // the panes show another entry; its failure is not theirs to show
-            IsError = true;
             // a status line that names the fix; the raw provider detail stays on the tooltip
             Status = ProviderErrors.StatusMessage(ex, "Translation", settings.Route(Chrome.Tier).BaseUrl);
+            IsError = true;
             StatusDetail = ex.Message;
             StatusSettingsTab = ProviderErrors.SettingsTabFor(ex);
         }

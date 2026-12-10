@@ -61,12 +61,13 @@ class Program
         var baseDir = Profiles.BaseDir;
         // dir mode keeps the env root's mode by design, so check it here: a group/world-writable
         // data dir lets another local user replace settings.json/history.key (rename needs only
-        // write permission on the dir, not on the 0600 files). Refuse to start rather than run on
-        // a directory another user can tamper with; the note lands in the same vulnerable dir, so
-        // the stderr line is the reliable signal.
-        if (dirMode && HomeWritableByOthers(baseDir))
+        // write permission on the dir, not on the 0600 files), and a root this user cannot write
+        // at all may be owned by another local user even at 0700/0755 — its mode bits look clean.
+        // Refuse to start rather than run on a directory another user can tamper with; the note
+        // lands in the same vulnerable dir, so the stderr line is the reliable signal.
+        if (dirMode && HomeUntrusted(baseDir))
         {
-            var msg = $"HAKATA_HOME {baseDir} is group/world-writable: another local user can replace settings.json/history.key";
+            var msg = $"HAKATA_HOME {baseDir} is group/world-writable or not writable by this user: another local user can replace settings.json/history.key";
             Console.Error.WriteLine(msg);
             LogNote(Path.Combine(baseDir, "crash.log"), msg);
             return 3;
@@ -164,6 +165,13 @@ class Program
         var mode = File.GetUnixFileMode(dir);
         return (mode & (UnixFileMode.GroupWrite | UnixFileMode.OtherWrite)) != 0;
     }
+
+    /// <summary>True when a dir-mode data root must not be trusted: group/world-writable by mode
+    /// bits, or not writable by the running user at all — a root owned by another local user at
+    /// 0700/0755 has clean mode bits yet fails the write probe, and nothing inside it may be
+    /// trusted as this user's settings/history. Always false on Windows and for a missing dir.</summary>
+    internal static bool HomeUntrusted(string dir) =>
+        HomeWritableByOthers(dir) || StoreFile.DirNotWritableByCurrentUser(dir);
 
     /// <summary>One note line into a log (crash.log): a log that cannot be written must never throw.</summary>
     internal static void LogNote(string path, string message)

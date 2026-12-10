@@ -69,8 +69,8 @@ public sealed partial class DictationViewModel : Observable
 
     void MicUnavailable(Exception ex)
     {
-        setError(true);
         status("Microphone unavailable: " + ex.Message);
+        setError(true);
     }
 
     [RelayCommand]
@@ -143,17 +143,17 @@ public sealed partial class DictationViewModel : Observable
         }
         catch (HttpRequestException ex) when (ex.StatusCode == HttpStatusCode.NotFound)
         {
-            setError(true);
             // the provider answered: it just has no transcription route there, so name it and point at the fix
             status($"No transcription endpoint at {RequestUrl()} — set one under Settings → Speech to text.");
+            setError(true);
             statusDetail?.Invoke(ex.Message);
             settingsTab?.Invoke(ProviderErrors.SpeechTab);
         }
         catch (Exception ex)
         {
-            setError(true);
             // a status line that names the fix; the raw provider detail stays on the tooltip
             status(ProviderErrors.StatusMessage(ex, "Transcription", RequestUrl()));
+            setError(true);
             statusDetail?.Invoke(ex.Message);
             settingsTab?.Invoke(ProviderErrors.SettingsTabFor(ex));
         }

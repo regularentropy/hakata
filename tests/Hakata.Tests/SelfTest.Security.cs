@@ -10,7 +10,9 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Headless.XUnit;
+using Hakata.Infrastructure;
 using Hakata.Models;
+using Microsoft.Extensions.DependencyInjection;
 using Hakata.Services;
 using Hakata.ViewModels;
 using Hakata.Views;
@@ -104,6 +106,30 @@ public partial class SelfTest
         // non-RIFF bytes pass through to the native decoder (the guard owns RIFF/WAVE only)
         SpeechPlayer.ThrowIfHostileWav(new byte[] { 0xFF, 0xFB, 0x90, 0x00 }, 4);
 
+        // desynced chunk walk: a JUNK chunk with a bogus huge declared size skips past fmt+data,
+        // so only the literal marker scan finds them and must still reject the hostile IMA-ADPCM header
+        byte[] DesyncedHostile(uint dataLen, int blockAlign = 32771, int spb = 65535)
+        {
+            using var ms = new MemoryStream();
+            using var w = new BinaryWriter(ms);
+            w.Write("RIFF"u8); w.Write(0x00200000u); w.Write("WAVE"u8);
+            w.Write("JUNK"u8); w.Write(0x00100000u); w.Write(new byte[4]); // bogus size desyncs chunk walk
+            w.Write("fmt "u8); w.Write(20u);
+            w.Write((ushort)0x11); w.Write((ushort)1); w.Write(8000u);
+            w.Write(8000u * (uint)blockAlign / (uint)spb);
+            w.Write((ushort)blockAlign); w.Write((ushort)4); w.Write((ushort)2); w.Write((ushort)spb);
+            w.Write("data"u8); w.Write(dataLen);
+            return ms.ToArray();
+        }
+        var desynced = DesyncedHostile(32769u * 32771u);
+        Assert.Throws<InvalidDataException>(() => SpeechPlayer.ThrowIfHostileWav(desynced, desynced.Length + 32769L * 32771L));
+
+        // truncated literal marker at end of buffer (< 8 bytes remaining) must not throw IndexOutOfRange/ArgumentOutOfRange
+        var truncatedFmt = "RIFF\x24\x00\x00\x00WAVEfmt \x10\x00"u8.ToArray();
+        SpeechPlayer.ThrowIfHostileWav(truncatedFmt, truncatedFmt.Length);
+        var truncatedMarkOnly = "RIFF\x24\x00\x00\x00WAVEfmt "u8.ToArray();
+        SpeechPlayer.ThrowIfHostileWav(truncatedMarkOnly, truncatedMarkOnly.Length);
+
         // sink level: the hostile sparse file through OpenAudio must fail with the guard's
         // InvalidDataException — pre-fix this reached libsndfile (SoundFileException, or abort rc 134)
         var path = Path.Combine(Path.GetTempPath(), "hakata-test-" + Guid.NewGuid().ToString("n") + ".wav");
@@ -115,6 +141,49 @@ public partial class SelfTest
         finally { try { File.Delete(path); } catch { } }
     }
 
+    /// <summary>The one credentialed client must not use ambient proxies at all: with a proxy env
+    /// var set, the runtime opens the CONNECT tunnel itself and never runs the connect callback, so
+    /// the socket credential guard would never judge the tunneled destination and the bearer could
+    /// ride to an attacker-named host. The invariant: the composed handler has UseProxy == false,
+    /// so with proxy env set a credentialed request to a loopback https host is refused by the guard
+    /// itself (direct connection, judged) rather than tunneled. The env vars are process-wide; this
+    /// suite runs tests sequentially and the vars are restored.</summary>
+    [Fact]
+    public async Task SecurityMainClientIgnoresAmbientProxy()
+    {
+        var saved = new[] { "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "all_proxy", "no_proxy" }
+            .Select(v => (v, Environment.GetEnvironmentVariable(v))).ToArray();
+        try
+        {
+            // proxy env set for this test: the handler must ignore it anyway (DefaultProxy caches env
+            // at first use process-wide, so no assertion on DefaultProxy itself — order-dependent)
+            Environment.SetEnvironmentVariable("HTTPS_PROXY", "http://127.0.0.1:18311");
+            Environment.SetEnvironmentVariable("https_proxy", "http://127.0.0.1:18311");
+            Environment.SetEnvironmentVariable("ALL_PROXY", "http://127.0.0.1:18311");
+
+            using var sp = AppServices.Create();
+            using var http = sp.GetRequiredService<HttpClient>();
+            SocketsHttpHandler? handler = null;
+            for (var t = typeof(HttpClient); t is not null && handler is null; t = t.BaseType)
+                foreach (var f in t.GetFields(BindingFlags.NonPublic | BindingFlags.Instance))
+                    if (f.GetValue(http) is SocketsHttpHandler s) { handler = s; break; }
+            Assert.True(handler is not null, "the composed client wraps a SocketsHttpHandler");
+            Assert.True(handler!.UseProxy == false, "the credentialed client never uses an ambient proxy (UseProxy=false)");
+            Assert.True(!handler.AllowAutoRedirect, "the credentialed client does not follow redirects");
+            Assert.True(handler.ConnectCallback is not null, "the credentialed client judges the destination at connect time");
+
+            // with proxy env set, a credentialed loopback request must be refused by the guard,
+            // not tunneled: the error names the destination, and nothing listens on the proxy port
+            using var req = new HttpRequestMessage(HttpMethod.Post, "https://127.0.0.1:18799/v1/chat/completions");
+            ProviderHttp.WithAuth(req, "test-bearer-key-0002");
+            var ex = await Assert.ThrowsAsync<HttpRequestException>(() => http.SendAsync(req, TestContext.Current.CancellationToken));
+            Assert.Contains("refusing to send credentials", ex.Message, StringComparison.Ordinal);
+        }
+        finally
+        {
+            foreach (var (v, val) in saved) Environment.SetEnvironmentVariable(v, val);
+        }
+    }
     /// <summary>The main HttpClient must never carry an Authorization header to a cleartext or
     /// non-public destination. The invariant is guarded at the sink (AppServices.ConnectGuardedAsync
     /// → LinkGuard.MaySendCredentials): with a key attached, http:// and any

@@ -28,9 +28,14 @@ public static class AppServices
         // The connect callback is the credential gate: a request carrying an
         // Authorization header only leaves for https to a public host — every route on this client
         // (chat, models, speech, update check) inherits that.
+        // UseProxy=false: with an ambient proxy (HTTPS_PROXY etc.) the runtime opens the CONNECT
+        // tunnel itself and never invokes ConnectCallback, so the guard would never judge the
+        // tunneled destination and the bearer would ride to whatever host the tunnel names.
+        // Direct connections always pass through the guard below.
         services.AddSingleton(_ => new HttpClient(new SocketsHttpHandler
         {
             AllowAutoRedirect = false,
+            UseProxy = false,
             ConnectCallback = ConnectGuardedAsync,
         })
         {

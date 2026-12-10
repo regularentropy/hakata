@@ -384,13 +384,13 @@ public partial class MainWindow : Window, TranslateViewModel.IKeyboardHost
         }
         catch (InvalidDataException)
         {
-            ViewModel.IsError = true;
             ViewModel.Status = $"{file.Name} is too large to load";
+            ViewModel.IsError = true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            ViewModel.IsError = true;
             ViewModel.Status = $"Could not read {file.Name}";
+            ViewModel.IsError = true;
         }
     }
 

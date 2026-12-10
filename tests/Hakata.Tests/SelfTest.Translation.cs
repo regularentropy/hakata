@@ -1679,4 +1679,40 @@ public partial class SelfTest
     // the settings profiles tab VM: the row markers (launch default vs running here) and the
     // delete refusals must carry a reason — "set B as default, still running in A, can't remove A"
     // was a silent dead end before the markers were split
+
+    sealed class FailingTranslateHandler : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            Task.FromResult(new HttpResponseMessage(HttpStatusCode.InternalServerError) { Content = new StringContent("translate boom") });
+    }
+
+    [Fact]
+    public async Task TranslateViewModelErrorResetsOnNormalStatus()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "hakata-test-" + Guid.NewGuid().ToString("n"));
+        var settings = new AppSettings
+        {
+            Providers = [new ProviderConfig { Name = "p", BaseUrl = "http://stub/v1", ApiKey = "test-key", Model = "mock" }],
+        };
+        var history = new History(dir);
+        using var http = new HttpClient(new FailingTranslateHandler());
+        var provider = new OpenAiCompatibleProvider(http, settings);
+        var vm = new TranslateViewModel(new SettingsService(settings), history,
+            new TranslationCoordinator(provider, settings, history), provider, new FakeRecorder(), new FakePlayer());
+        try
+        {
+            vm.InputText = "hello";
+            await vm.TranslateAsync();
+            Assert.True(vm.IsError, "error reset: failed translation sets IsError");
+            Assert.True(!string.IsNullOrEmpty(vm.StatusDetail), "error reset: failed translation sets StatusDetail");
+
+            // a subsequent non-error status must clear IsError and StatusDetail
+            vm.InputText = "";
+            await vm.TranslateAsync();
+            Assert.True(vm.Status == "Nothing to translate", $"error reset: got status '{vm.Status}'");
+            Assert.True(!vm.IsError, "error reset: Nothing to translate clears IsError");
+            Assert.True(vm.StatusDetail is null, "error reset: Nothing to translate clears StatusDetail");
+        }
+        finally { try { Directory.Delete(dir, true); } catch (Exception) { } }
+    }
 }

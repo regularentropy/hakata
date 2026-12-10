@@ -39,6 +39,29 @@ internal static class StoreFile
         catch (Exception) { /* a mode that cannot be narrowed is not worth failing the caller */ }
     }
 
+    /// <summary>True when an existing directory is not writable by the running user off Windows —
+    /// the victim-observable half of "owned by someone else": a foreign-owned data root at
+    /// 0700/0755 passes the mode-bits check yet fails this probe, because the kernel grants
+    /// write only to the owner. A root the process cannot write is never a trusted root for
+    /// settings/history. False on Windows and for a directory that does not exist yet (the app
+    /// creates it as its own). Probed by creating and deleting one file — no libc call needed.</summary>
+    internal static bool DirNotWritableByCurrentUser(string dir)
+    {
+        if (OperatingSystem.IsWindows() || !Directory.Exists(dir)) return false;
+        var probe = Path.Combine(dir, $".hakata-write-probe-{Environment.ProcessId}");
+        try
+        {
+            File.WriteAllText(probe, "");
+            File.Delete(probe);
+            return false;
+        }
+        catch (Exception)
+        {
+            try { if (File.Exists(probe)) File.Delete(probe); } catch (Exception) { /* best effort */ }
+            return true;
+        }
+    }
+
     /// <summary>
     /// Upper bound for one store-file read (history.db, settings.json, a key file, a cache clip,
     /// an imported preset). The history holds at most 200 entries and cache clips are capped at

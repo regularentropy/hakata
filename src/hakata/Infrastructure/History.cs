@@ -71,6 +71,13 @@ public sealed class History : IDisposable
     public void Load()
     {
         var path = Path.Combine(dir, "history.db");
+        // a root this user cannot write may be owned by another local user: read nothing from it
+        // and touch nothing in it (Program.Main refuses such a root at startup; this guards direct loads)
+        if (StoreFile.DirNotWritableByCurrentUser(dir))
+        {
+            UnreadableNoWrite($"the data directory {dir} is not writable by this user (owned by someone else?); history is not read or saved this run");
+            return;
+        }
         SweepStaleTemp(); // a killed save/load leaves its temp in .tmp; clear it before reading
         try
         {

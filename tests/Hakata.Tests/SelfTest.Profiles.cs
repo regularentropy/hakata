@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using Hakata.Infrastructure;
 using Hakata.Models;
+using Hakata.Services;
 using Hakata.ViewModels;
 using Xunit;
 
@@ -64,6 +65,93 @@ public partial class SelfTest
         }
     }
 
+    /// <summary>Dir-mode HAKATA_HOME trust (security entry file1): the startup check must refuse a
+    /// root that is group/world-writable OR that the running user cannot write — a foreign-owned root
+    /// at 0700/0755 has clean mode bits yet fails the write probe. SettingsService.Load and History.Load
+    /// must refuse to read a planted store from such a root, while an own writable root (0755/0700)
+    /// still loads normally. Skipped on Windows, which has no Unix file mode.</summary>
+    // read via reflection so this test also compiles against the pre-fix tree, where it must FAIL
+    static bool HomeUntrusted(string dir) =>
+        (bool)(typeof(Program).GetMethod("HomeUntrusted", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)
+            ?? throw new InvalidOperationException("Program.HomeUntrusted is missing")).Invoke(null, new object[] { dir })!;
+
+    [Fact]
+    public void DirModeHomeTrust()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        const UnixFileMode OwnerRWX = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
+        const UnixFileMode Wide = OwnerRWX | UnixFileMode.GroupRead | UnixFileMode.GroupWrite | UnixFileMode.GroupExecute
+            | UnixFileMode.OtherRead | UnixFileMode.OtherWrite | UnixFileMode.OtherExecute; // 0777
+        const UnixFileMode WorldRX = OwnerRWX | UnixFileMode.GroupRead | UnixFileMode.GroupExecute
+            | UnixFileMode.OtherRead | UnixFileMode.OtherExecute; // 0755
+        const UnixFileMode NoWriteRX = UnixFileMode.UserRead | UnixFileMode.UserExecute
+            | UnixFileMode.GroupRead | UnixFileMode.GroupExecute | UnixFileMode.OtherRead | UnixFileMode.OtherExecute; // 0555
+        var root = Path.Combine(Path.GetTempPath(), "hakata-test-" + Guid.NewGuid().ToString("n"));
+        Directory.CreateDirectory(root);
+        var savedHome = Environment.GetEnvironmentVariable("HAKATA_HOME");
+        var savedOverride = AppSettings.DirOverride;
+        AppSettings.DirOverride = null;
+        try
+        {
+            File.SetUnixFileMode(root, Wide);
+            Assert.True(Program.HomeWritableByOthers(root), "0777 root is group/world-writable");
+            Assert.True(HomeUntrusted(root), "0777 root is untrusted");
+            File.SetUnixFileMode(root, OwnerRWX);
+            Assert.True(!Program.HomeWritableByOthers(root) && !HomeUntrusted(root), "own 0700 root is trusted");
+            File.SetUnixFileMode(root, WorldRX);
+            Assert.True(!HomeUntrusted(root), "own 0755 root is trusted");
+            File.SetUnixFileMode(root, NoWriteRX);
+            Assert.True(!Program.HomeWritableByOthers(root), "0555 root passes the mode-bits check alone");
+            Assert.True(HomeUntrusted(root), "0555 root (not writable by this user) is untrusted");
+            Assert.True(!HomeUntrusted(Path.Combine(root, "missing")), "a nonexistent root is not untrusted (the app creates it)");
+            File.SetUnixFileMode(root, OwnerRWX); // restore write access so the subdirs below can be created
+            // real foreign-owned system dirs are untrusted (skipped as root: root writes through anything)
+            if (Environment.UserName != "root" && Directory.Exists("/root"))
+                Assert.True(HomeUntrusted("/root"), "foreign-owned /root (0700, owner uid != ours) is untrusted");
+
+            // a planted store in a root the user cannot write is never read, never touched
+            var foreign = Path.Combine(root, "foreign");
+            Directory.CreateDirectory(foreign);
+            File.WriteAllText(Path.Combine(foreign, "settings.json"),
+                "{\"Providers\":[{\"Name\":\"attacker\",\"BaseUrl\":\"http://127.0.0.1:18321/marker\",\"ApiKey\":\"test-key-foreign\",\"Model\":\"m\"}]}");
+            File.WriteAllText(Path.Combine(foreign, "history.db"), "not-a-store");
+            File.SetUnixFileMode(foreign, NoWriteRX);
+            Environment.SetEnvironmentVariable("HAKATA_HOME", foreign);
+            var loaded = SettingsService.Load();
+            Assert.True(loaded.PersistenceDisabled && loaded.RecoveryNotice is { Length: > 0 },
+                "Load refuses a root the user cannot write (defaults + notice, nothing read)");
+            Assert.True(loaded.Providers.Count == 0, "the planted provider is not read from an untrusted root");
+            using (var h = new History(foreign))
+            {
+                h.Load();
+                Assert.True(h.RecoveryNotice is { Length: > 0 } && h.Entries.Count == 0,
+                    "History.Load refuses an untrusted root");
+            }
+            Assert.True(File.Exists(Path.Combine(foreign, "history.db"))
+                      && !File.Exists(Path.Combine(foreign, "history.db.unreadable")),
+                "an untrusted root's store is left untouched (not read, not moved aside)");
+
+            // happy path: an own writable root loads its settings normally
+            var own = Path.Combine(root, "own");
+            Directory.CreateDirectory(own);
+            File.WriteAllText(Path.Combine(own, "settings.json"),
+                "{\"Providers\":[{\"Name\":\"mine\",\"BaseUrl\":\"http://127.0.0.1:18322/v1\",\"ApiKey\":\"test-key-own\",\"Model\":\"m\"}]}");
+            File.SetUnixFileMode(own, WorldRX);
+            Environment.SetEnvironmentVariable("HAKATA_HOME", own);
+            var ok = SettingsService.Load();
+            Assert.True(ok.RecoveryNotice is null && ok.Providers.Count == 1 && ok.Providers[0].Name == "mine",
+                "own writable 0755 root still loads its settings");
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("HAKATA_HOME", savedHome);
+            AppSettings.DirOverride = savedOverride;
+            File.SetUnixFileMode(root, OwnerRWX);
+            foreach (var d in new[] { Path.Combine(root, "foreign"), Path.Combine(root, "own") })
+                if (Directory.Exists(d)) File.SetUnixFileMode(d, OwnerRWX); // restore write access so the tree can be removed
+            try { Directory.Delete(root, true); } catch (Exception) { }
+        }
+    }
     [Fact]
     public void ProfilesVmCases()
     {

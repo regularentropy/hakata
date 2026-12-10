@@ -270,6 +270,9 @@ public partial class SelfTest : SelfTestBase
     {
         Assert.True(Jsons.Slice("```json\n{\"a\":1}\n```") == "{\"a\":1}", "json: strips fences");
         Assert.True(Jsons.Slice("Sure! {\"a\":{\"b\":\"}\"}} hope that helps") == "{\"a\":{\"b\":\"}\"}}", "json: balanced braces with string");
+        Assert.True(Jsons.Slice("{\"items\": [1, 2]} trailing text") == "{\"items\": [1, 2]}", "json: object with nested array and trailing prose");
+        Assert.True(Jsons.Slice("[1, {\"a\": 2}] trailing text") == "[1, {\"a\": 2}]", "json: array with nested object and trailing prose");
+        Assert.True(Jsons.TryParse("{\"items\": [1, 2]} trailing text") is not null, "json: object with nested array and trailing prose parses");
         Assert.True(Jsons.TryGet("{\"iso\":\"fr\"}", "iso") == "fr", "json: string field");
         Assert.True(Jsons.Elements("{\"alternatives\":[{\"text\":\"a\"},{\"text\":\"b\"}]}", "alternatives").Count() == 2, "json: array field");
         Assert.True(Jsons.Elements("[{\"text\":\"a\"}]", "alternatives").Count() == 1, "json: bare array");

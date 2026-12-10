@@ -120,16 +120,23 @@ public sealed class SpeechPlayer : ISpeechPlayer
 
     public SpeechPlayer(AppSettings settings) => dir = AppSettings.Dir;
 
+    readonly Lock gate = new();
     IWavePlayer? device;
+    bool stopped;
 
-    public bool IsPlaying => device is not null;
+    public bool IsPlaying { get { lock (gate) return device is not null; } }
 
     public void Play(byte[] audio, string mimeType)
     {
-        Stop();
+        lock (gate)
+        {
+            stopped = false;
+            try { device?.Stop(); } catch (Exception) { /* the device is already gone */ }
+        }
         var path = Path.Combine(dir, $"hakata-speech-{Guid.NewGuid():n}{Extension(mimeType)}");
         WaveStream? reader = null;
         IWavePlayer? output = null;
+        using var done = new ManualResetEventSlim();
         try
         {
             // the clip is the user's text spoken aloud: created owner-only (0600 off Windows), never world-readable
@@ -137,20 +144,38 @@ public sealed class SpeechPlayer : ISpeechPlayer
             if (!OperatingSystem.IsWindows())
                 options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
             using (var file = new FileStream(path, options)) file.Write(audio);
-            using var done = new ManualResetEventSlim();
             reader = OpenAudio(path); // inside the try so a bad clip still reaches the delete
             output = NewOut();
             output.PlaybackStopped += (_, _) => done.Set();
-            // assigned before the Init/Play gap: a Stop landing in that window must not be lost
-            device = output;
+            lock (gate)
+            {
+                if (stopped) return;
+                // assigned before the Init/Play gap: a Stop landing in that window must not be lost
+                device = output;
+            }
             output.Init(reader);
+            lock (gate)
+            {
+                if (stopped) return;
+            }
             output.Play();
+            lock (gate)
+            {
+                if (stopped)
+                {
+                    try { output.Stop(); } catch (Exception) { /* the device is already gone */ }
+                    return;
+                }
+            }
             done.Wait(); // ends with the clip, or as soon as Stop reaches the device
         }
         finally
         {
-            device = null;
-            output?.Dispose();
+            lock (gate)
+            {
+                device = null;
+                output?.Dispose();
+            }
             reader?.Dispose();
             try { File.Delete(path); } catch (Exception) { /* the decoder still holds it; the app dir keeps it private */ }
         }
@@ -158,7 +183,11 @@ public sealed class SpeechPlayer : ISpeechPlayer
 
     public void Stop()
     {
-        try { device?.Stop(); } catch (Exception) { /* the device is already gone */ }
+        lock (gate)
+        {
+            stopped = true;
+            try { device?.Stop(); } catch (Exception) { /* the device is already gone */ }
+        }
     }
 
     public void Dispose() => Stop();
@@ -233,10 +262,12 @@ public sealed class SpeechPlayer : ISpeechPlayer
         }
         int litFmtMark = IndexOfAscii(wav, "fmt ", 0);
         int litDataMark = litFmtMark >= 0 ? IndexOfAscii(wav, "data", litFmtMark + 4) : -1;
-        int litFmt = litFmtMark >= 8 ? litFmtMark + 8 : -1;           // fmt data starts after the marker+size
-        long litFmtSize = litFmtMark >= 8 ? U32(litFmtMark - 8) : 0;
-        long litData = litDataMark >= 8 ? litDataMark + 8 : -1;
-        long litDeclared = litDataMark >= 8 ? U32(litDataMark - 8) : 0;
+        bool hasLitFmt = litFmtMark >= 0 && litFmtMark + 8 <= wav.Length;
+        bool hasLitData = litDataMark >= 0 && litDataMark + 8 <= wav.Length;
+        int litFmt = hasLitFmt ? litFmtMark + 8 : -1;           // fmt data starts after the marker+size
+        long litFmtSize = hasLitFmt ? U32(litFmtMark + 4) : 0;
+        long litData = hasLitData ? litDataMark + 8 : -1;
+        long litDeclared = hasLitData ? U32(litDataMark + 4) : 0;
 
         if (walkFmt >= 0 && walkData >= 0) CheckPair(walkFmt, walkFmtSize, walkData, walkDeclared);
         if (litFmt >= 0 && litData >= 0 && (litFmt != walkFmt || litData != walkData)) CheckPair(litFmt, litFmtSize, litData, litDeclared);

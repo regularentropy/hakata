@@ -22,6 +22,15 @@ public sealed class SettingsService(AppSettings settings)
 
     public static AppSettings Load()
     {
+        // a data root this user cannot write may be owned by another local user: never read a
+        // planted settings.json from it (Program.Main refuses such a root at startup; this guards
+        // every direct load) — defaults plus a notice, and nothing is ever written back
+        if (StoreFile.DirNotWritableByCurrentUser(AppSettings.Dir))
+            return new AppSettings
+            {
+                PersistenceDisabled = true,
+                RecoveryNotice = $"the data directory {AppSettings.Dir} is not writable by this user (owned by someone else?); using defaults, changes are not saved",
+            };
         if (!File.Exists(AppSettings.FilePath)) return FreshInstall();
         try
         {

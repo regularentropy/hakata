@@ -26,7 +26,7 @@ public static class Jsons
             }
             if (c == '"') inString = true;
             else if (c is '{' or '[') depth++;
-            else if (c == close && --depth == 0) return raw[start..(i + 1)];
+            else if (c is '}' or ']' && depth > 0 && --depth == 0 && c == close) return raw[start..(i + 1)];
         }
         return raw[start..];
     }
