@@ -27,6 +27,8 @@ public partial class SettingsWindow : Window
     // set when the close comes from the Save/Cancel buttons (CloseRequested) or from an answered
     // discard prompt, so the Closing handler below never re-asks for those
     bool closeConfirmed;
+    bool skipInitialActivate;
+    bool isClosed;
 
     public SettingsWindow() : this(new SettingsViewModel(new SettingsService(new AppSettings())), new History()) { }
 
@@ -47,17 +49,10 @@ public partial class SettingsWindow : Window
             _ = SafeUi.Guard(ConfirmDiscardAsync);
         };
         // closing abandons the view model; its pending probe must not keep running past the dialog
-        Closed += (_, _) => viewModel.Providers.CancelPending();
-        // the button labels the current protection state of the key file; an unreadable key file
-        // (e.g. chmod 000) must not brick the window — the handlers re-read it under SafeUi.Guard
-        var keyPath = HistoryCrypto.KeyPath(dir);
-        var isPassword = false;
-        try { isPassword = HistoryCrypto.IsPasswordKeyFile(dir); }
-        catch (Exception) { }
-        HistoryPasswordButton.Content = isPassword
-            ? "Remove password protection"
-            : "Protect history with a password";
-        ChangePasswordButton.IsVisible = isPassword;
+        Closed += (_, _) => { isClosed = true; viewModel.Providers.CancelPending(); };
+        // default button state while the key file is checked off the UI thread on Opened
+        HistoryPasswordButton.Content = "Protect history with a password";
+        ChangePasswordButton.IsVisible = false;
         AddHandler(KeyDownEvent, OnKeyDown, RoutingStrategies.Tunnel);
 
         // a click or Down opens any picker, including the provider rows a template builds; tabbing
@@ -78,12 +73,41 @@ public partial class SettingsWindow : Window
         // first run is "Set up your provider": what the build is can wait until a provider is on file
         AboutTab.IsVisible = !viewModel.IsFirstRun;
         // profiles can change while the dialog is closed (another instance, the picker): reload on
-        // open and on every activation, so changes made elsewhere appear without closing the dialog
-        Opened += (_, _) => viewModel.Profiles.Refresh();
-        Activated += (_, _) => viewModel.Profiles.Refresh();
+        // open and on subsequent activations off the UI thread; skip the initial Activated that
+        // immediately follows Opened so the first open doesn't probe twice
+        Opened += (_, _) =>
+        {
+            skipInitialActivate = true;
+            _ = SafeUi.Guard(OnOpenedAsync);
+        };
+        Activated += (_, _) =>
+        {
+            if (skipInitialActivate) { skipInitialActivate = false; return; }
+            _ = SafeUi.Guard(viewModel.Profiles.RefreshAsync);
+        };
 
         // first run: the empty provider row is there to be typed into, so put the caret in it
         if (viewModel.IsFirstRun) Opened += (_, _) => FirstProviderField()?.Focus();
+    }
+
+    /// <summary>Loads the key-file protection state and profile list off the UI thread after the window opens.</summary>
+    async Task OnOpenedAsync()
+    {
+        var keyCheck = Task.Run(() =>
+        {
+            try { return HistoryCrypto.IsPasswordKeyFile(dir); }
+            catch (Exception) { return false; }
+        });
+        var profilesTask = viewModel.Profiles.RefreshAsync();
+        var isPassword = await keyCheck;
+        if (!isClosed)
+        {
+            HistoryPasswordButton.Content = isPassword
+                ? "Remove password protection"
+                : "Protect history with a password";
+            ChangePasswordButton.IsVisible = isPassword;
+        }
+        await profilesTask;
     }
 
     /// <summary>The X was clicked with unsaved edits: offer to discard them, then close for real.</summary>

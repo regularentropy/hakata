@@ -27,6 +27,7 @@ public static class CollectionSync
         for (var i = 0; i < wanted.Count; i++)
         {
             var item = wanted[i];
+            if (i < collection.Count && EqualityComparer<T>.Default.Equals(collection[i], item)) continue;
             var at = collection.IndexOf(item);
             if (at == i) continue;
             // value-equal duplicates in wanted can leave the first match already placed while the

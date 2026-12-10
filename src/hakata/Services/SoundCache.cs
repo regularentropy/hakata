@@ -23,9 +23,13 @@ public sealed class SoundCache(string folder)
     public string Folder => folder;
 
     /// <summary>One key per distinct render: provider, endpoint, model, voice and text.</summary>
-    public static string Key(string baseUrl, string url, string model, string voice, string text) =>
-        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
-            string.Join('\n', baseUrl.Trim(), url.Trim(), model, voice, text))))[..32].ToLowerInvariant();
+    public static string Key(string baseUrl, string url, string model, string voice, string text)
+    {
+        var input = string.Join('\n', baseUrl.Trim(), url.Trim(), model, voice, text);
+        Span<byte> hash = stackalloc byte[32];
+        SHA256.HashData(Encoding.UTF8.GetBytes(input), hash);
+        return Convert.ToHexStringLower(hash[..16]);
+    }
 
     /// <summary>The clip for this entry and variant, or null when it was never rendered (or cannot be read).</summary>
     public (byte[] Audio, string MimeType)? Get(string entryId, string key)
@@ -57,7 +61,11 @@ public sealed class SoundCache(string folder)
             StoreFile.RestrictDir(folder); // clips are private; an env-mode dir may exist wider (S1.8)
             var k = HistoryCrypto.LoadOrCreateKey(folder, "cache.key");
             if (k is null) return; // a locked key cannot encrypt: the write is a miss, not an error
-            var plain = Encoding.UTF8.GetBytes(mimeType + "\n").Concat(audio).ToArray();
+            var mimeBytes = Encoding.UTF8.GetBytes(mimeType);
+            var plain = new byte[mimeBytes.Length + 1 + audio.Length];
+            mimeBytes.CopyTo(plain, 0);
+            plain[mimeBytes.Length] = (byte)'\n';
+            audio.CopyTo(plain, mimeBytes.Length + 1);
             var path = PathOf(entryId, key, k);
             // a clip of the user's text is private, like the history: the mode is set on the file
             // handle before the first byte lands, so the clip is never briefly world-readable

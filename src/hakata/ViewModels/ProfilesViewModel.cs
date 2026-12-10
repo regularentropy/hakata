@@ -30,7 +30,12 @@ public sealed partial class ProfilesViewModel : Observable
     // the armed button means "click again": the accessible name must say that, with the target profile
     public string DeleteAutomationName => DeleteArmed ? $"Delete {Selected?.Name} — click again to confirm" : "Delete profile";
 
-    public ProfilesViewModel() => Refresh();
+    public ProfilesViewModel() : this(refresh: true) { }
+
+    internal ProfilesViewModel(bool refresh)
+    {
+        if (refresh) Refresh();
+    }
 
     partial void OnDeleteArmedChanged(bool value)
     {
@@ -92,21 +97,43 @@ public sealed partial class ProfilesViewModel : Observable
         return ok;
     }
 
+    int refreshGeneration;
+
     /// <summary>Reloads the rows from disk and keeps the selection by name when it survives.</summary>
     public void Refresh()
     {
+        refreshGeneration++;
+        ApplyRows(BuildRows());
+    }
+
+    /// <summary>Reloads the rows off the UI thread so disk enumeration and instance probes never freeze the dialog.</summary>
+    public async Task RefreshAsync()
+    {
+        var gen = ++refreshGeneration;
+        var wanted = await Task.Run(BuildRows);
+        if (gen != refreshGeneration) return;
+        ApplyRows(wanted);
+    }
+
+    static System.Collections.Generic.List<ProfileRow> BuildRows()
+    {
         var baseDir = Profiles.BaseDir;
-        var active = Profiles.ActiveName(baseDir);
+        var entries = Profiles.List(baseDir);
+        var active = Profiles.ActiveName(baseDir, entries);
         var currentDir = AppSettings.Dir;
         // "running elsewhere" = another process holds the dir's guard; this process's own guard
         // (the profile this instance runs) does not count — same probe as the picker window
         var own = Program.Guard.CurrentDir;
-        var previousName = Selected?.Name;
-        var wanted = Profiles.List(baseDir)
+        return entries
             .Select(e => new ProfileRow(e.Name, e.Dir, e.IsDefault,
                 Profiles.NameEquals(e.Name, active), // the launch default (pointer)
                 Profiles.SameDir(e.Dir, currentDir),                              // the profile this instance runs
                 InstanceGuard.IsHeld(e.Dir) && !(own is not null && Profiles.SameDir(e.Dir, own)))).ToList();
+    }
+
+    void ApplyRows(System.Collections.Generic.List<ProfileRow> wanted)
+    {
+        var previousName = Selected?.Name;
         // in place: a Reset would null the bound SelectedItem (#0049); records compare by value, so IndexOf matches
         CollectionSync.InPlace(Rows, wanted);
         var rebuilt = previousName is null || !wanted.Any(r => Profiles.NameEquals(r.Name, previousName));

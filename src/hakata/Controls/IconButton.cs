@@ -23,9 +23,35 @@ public class IconButton : Button
 
     static IconButton()
     {
-        IconProperty.Changed.AddClassHandler<IconButton>((b, _) => b.Rebuild());
-        LabelProperty.Changed.AddClassHandler<IconButton>((b, _) => b.Rebuild());
-        IconSizeProperty.Changed.AddClassHandler<IconButton>((b, _) => b.Rebuild());
+        IconProperty.Changed.AddClassHandler<IconButton>((b, _) => b.ScheduleRebuild());
+        LabelProperty.Changed.AddClassHandler<IconButton>((b, _) => b.ScheduleRebuild());
+        IconSizeProperty.Changed.AddClassHandler<IconButton>((b, _) => b.ScheduleRebuild());
+    }
+
+    bool initializing;
+    bool needsRebuild;
+
+    public override void BeginInit()
+    {
+        initializing = true;
+        base.BeginInit();
+    }
+
+    public override void EndInit()
+    {
+        base.EndInit();
+        initializing = false;
+        if (needsRebuild)
+        {
+            needsRebuild = false;
+            Rebuild();
+        }
+    }
+
+    void ScheduleRebuild()
+    {
+        if (initializing) { needsRebuild = true; return; }
+        Rebuild();
     }
 
     public MaterialIconKind Icon

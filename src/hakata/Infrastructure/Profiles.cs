@@ -82,7 +82,9 @@ public static class Profiles
 
     /// <summary>The active profile name: the trimmed <c>active-profile</c> pointer when it names an
     /// existing profile, else the default.</summary>
-    public static string ActiveName(string baseDir)
+    public static string ActiveName(string baseDir) => ActiveName(baseDir, null);
+
+    internal static string ActiveName(string baseDir, IReadOnlyList<ProfileEntry>? entries)
     {
         try
         {
@@ -90,7 +92,7 @@ public static class Profiles
             // capped on the open handle: an oversized or swapped pointer is refused before any
             // buffer is sized and resolves to the default, exactly like an unreadable one
             var name = File.Exists(pointer) ? StoreFile.ReadAllTextCapped(pointer, MaxPointerBytes).Trim() : "";
-            if (name.Length > 0 && List(baseDir).Any(e => NameEquals(e.Name, name))) return name;
+            if (name.Length > 0 && (entries ?? List(baseDir)).Any(e => NameEquals(e.Name, name))) return name;
         }
         catch (Exception) { /* an unreadable pointer resolves to the default */ }
         return DefaultName;
@@ -99,10 +101,13 @@ public static class Profiles
     /// <summary>The profile whose dir is <paramref name="dir"/> — the run's actual data dir, which also
     /// covers --profile launches (they never write the pointer) and hot-swaps (the pointer is persisted
     /// only after the new window exists). Unknown dir → default.</summary>
-    public static string ActiveNameForDir(string baseDir, string dir) =>
-        List(baseDir).FirstOrDefault(e => SameDir(e.Dir, dir)) is { } hit
+    public static string ActiveNameForDir(string baseDir, string dir)
+    {
+        if (SameDir(dir, DefaultDir(baseDir))) return DefaultName;
+        return List(baseDir).FirstOrDefault(e => SameDir(e.Dir, dir)) is { } hit
             ? hit.Name
             : DefaultName;
+    }
 
     /// <summary>The data directory this run uses: the env home when set, else the active profile's dir.</summary>
     public static string ResolveActiveDir(string? envHome, string baseDir)

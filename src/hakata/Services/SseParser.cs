@@ -13,7 +13,8 @@ public static class SseParser
     /// <summary>The usage counters of a stream, or null for any line that is not one.</summary>
     public static TokenUsage? ParseSseUsage(string line)
     {
-        if (DataOf(line) is not { } data || !data.Contains("\"usage\"", StringComparison.Ordinal)) return null;
+        var data = DataOf(line);
+        if (data.IsEmpty || !data.Span.Contains("\"usage\"", StringComparison.Ordinal)) return null;
         try
         {
             using var doc = JsonDocument.Parse(data);
@@ -47,7 +48,8 @@ public static class SseParser
     /// <summary>The finish_reason of one SSE line, or empty when the line carries none.</summary>
     public static string ParseSseFinish(string line)
     {
-        if (DataOf(line) is not { } data || !data.Contains("\"finish_reason\"", StringComparison.Ordinal)) return "";
+        var data = DataOf(line);
+        if (data.IsEmpty || !data.Span.Contains("\"finish_reason\"", StringComparison.Ordinal)) return "";
         try
         {
             using var doc = JsonDocument.Parse(data);
@@ -64,7 +66,8 @@ public static class SseParser
     /// <summary>Extracts the text fragment of one SSE line, or null for anything else.</summary>
     public static string? ParseSseDelta(string line)
     {
-        if (DataOf(line) is not { } data) return null;
+        var data = DataOf(line);
+        if (data.IsEmpty) return null;
         try
         {
             using var doc = JsonDocument.Parse(data);
@@ -79,12 +82,12 @@ public static class SseParser
         catch (JsonException) { return null; } // partial/keepalive lines are not fatal
     }
 
-    /// <summary>The JSON payload of one <c>data:</c> line, or null for a keepalive, [DONE] or any other line.</summary>
-    static string? DataOf(string line)
+    /// <summary>The JSON payload of one <c>data:</c> line, or empty for a keepalive, [DONE] or any other line.</summary>
+    static ReadOnlyMemory<char> DataOf(string line)
     {
-        if (!line.StartsWith("data:", StringComparison.Ordinal)) return null;
-        var data = line[5..].Trim();
-        return data.Length == 0 || data == "[DONE]" ? null : data;
+        if (!line.StartsWith("data:", StringComparison.Ordinal)) return default;
+        var data = line.AsMemory(5).Trim();
+        return data.IsEmpty || data.Span.SequenceEqual("[DONE]") ? default : data;
     }
 
     /// <summary>The first choice of a parsed chunk; false when the chunk carries none.</summary>

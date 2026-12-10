@@ -146,7 +146,7 @@ public sealed partial class SettingsViewModel : Observable
         sidebarWidth = (decimal)settings.SidebarWidth;
         Providers = new ProvidersViewModel(this, http, settings);
         Slots = new SlotsViewModel(this, settings);
-        Profiles = new ProfilesViewModel();
+        Profiles = new ProfilesViewModel(refresh: false);
         Presets = new PresetsViewModel(settingsService, null, m => Say(m), manageOnly: true);
         var metadata = new AppMetadata();
         About = new AboutViewModel(metadata, new UpdateService(metadata, http), settings);

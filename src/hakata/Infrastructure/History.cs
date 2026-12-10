@@ -326,7 +326,6 @@ public sealed class History : IDisposable
             if (key is null) throw new InvalidDataException("the history key is locked");
             using (var db = Open())
             {
-                db.Database.EnsureCreated();
                 using var tx = db.Database.BeginTransaction();
                 db.Entries.ExecuteDelete();
                 for (var i = 0; i < Entries.Count; i++)

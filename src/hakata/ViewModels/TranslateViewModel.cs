@@ -278,12 +278,16 @@ public sealed partial class TranslateViewModel : Observable, IDisposable
 
     partial void OnStatusDetailChanged(string? value) => OnPropertyChanged(nameof(StatusTip));
 
-    partial void OnOutputTextChanged(string value)
+    partial void OnOutputTextChanged(string? oldValue, string newValue)
     {
-        OnPropertyChanged(nameof(OutputHintVisible));
-        OnPropertyChanged(nameof(HasOutput));
-        OnPropertyChanged(nameof(ExtrasEnabled));
-        OnPropertyChanged(nameof(CanSpeak));
+        if (string.IsNullOrEmpty(oldValue) != string.IsNullOrEmpty(newValue))
+        {
+            OnPropertyChanged(nameof(OutputHintVisible));
+            OnPropertyChanged(nameof(HasOutput));
+            OnPropertyChanged(nameof(CanSpeak));
+        }
+        if (!IsBusy && !IsStale)
+            OnPropertyChanged(nameof(ExtrasEnabled));
     }
 
     public bool HasTranslitSource => TranslitSource.Length > 0;
