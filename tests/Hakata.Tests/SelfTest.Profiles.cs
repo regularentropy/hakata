@@ -2,6 +2,8 @@ using System;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
+using Avalonia.Controls;
+using Avalonia.Headless.XUnit;
 using Hakata.Infrastructure;
 using Hakata.Models;
 using Hakata.Services;
@@ -660,6 +662,238 @@ public partial class SelfTest
 
             Assert.True(vm.StatusIsError, "failed rename must report an error");
             Assert.Equal("Alpha", vm.Selected?.Name);
+        }
+        finally
+        {
+            AppSettings.DirOverride = savedOverride;
+            Environment.SetEnvironmentVariable("HAKATA_HOME", savedHome);
+            try { Directory.Delete(baseDir, recursive: true); } catch { }
+        }
+    }
+
+    [Fact]
+    public void ProfilesViewModelUxStateAndValidation()
+    {
+        var baseDir = Path.Combine(Path.GetTempPath(), "hakata-test-" + Guid.NewGuid().ToString("n"));
+        var savedHome = Environment.GetEnvironmentVariable("HAKATA_HOME");
+        var savedOverride = AppSettings.DirOverride;
+        try
+        {
+            Environment.SetEnvironmentVariable("HAKATA_HOME", baseDir);
+            Directory.CreateDirectory(baseDir);
+            Profiles.Create(baseDir, "Work");
+            AppSettings.DirOverride = Profiles.DirOf(baseDir, Profiles.DefaultName);
+
+            var vm = new ProfilesViewModel();
+            Assert.Equal("2 profiles", vm.ProfileCountText);
+
+            // default is currently running here
+            var def = vm.Rows.First(r => r.Name == Profiles.DefaultName);
+            vm.Selected = def;
+            Assert.False(vm.CanSwitchSelected);
+            Assert.False(vm.CanModifySelected);
+            Assert.False(vm.CanDeleteSelected);
+            Assert.True(vm.ShowCannotModify);
+            Assert.Contains("built-in", vm.CannotModifyReason);
+            Assert.Equal("Active in this window", def.Subtitle);
+
+            // Work is free and can be switched to, renamed, or deleted
+            var work = vm.Rows.First(r => r.Name == "Work");
+            vm.Selected = work;
+            Assert.True(vm.CanSwitchSelected);
+            Assert.True(vm.CanOpenNewSelected);
+            Assert.True(vm.CanModifySelected);
+            Assert.True(vm.CanDeleteSelected);
+            Assert.False(vm.ShowCannotModify);
+            Assert.Equal("Custom workspace", work.Subtitle);
+
+            // live validation on NewName
+            vm.NewName = "Work";
+            Assert.True(vm.HasNewNameHint);
+            Assert.False(vm.CanCreateNew);
+            Assert.Contains("already exists", vm.NewNameHint);
+
+            vm.NewName = "..";
+            Assert.True(vm.HasNewNameHint);
+            Assert.False(vm.CanCreateNew);
+
+            vm.NewName = "Personal";
+            Assert.False(vm.HasNewNameHint);
+            Assert.True(vm.CanCreateNew);
+        }
+        finally
+        {
+            AppSettings.DirOverride = savedOverride;
+            Environment.SetEnvironmentVariable("HAKATA_HOME", savedHome);
+            try { Directory.Delete(baseDir, recursive: true); } catch { }
+        }
+    }
+
+    [AvaloniaFact]
+    public void ProfilesPageAndPickerSelectionWorks()
+    {
+        var baseDir = Path.Combine(Path.GetTempPath(), "hakata-test-" + Guid.NewGuid().ToString("n"));
+        var savedHome = Environment.GetEnvironmentVariable("HAKATA_HOME");
+        var savedOverride = AppSettings.DirOverride;
+        try
+        {
+            Environment.SetEnvironmentVariable("HAKATA_HOME", baseDir);
+            Directory.CreateDirectory(baseDir);
+            Profiles.Create(baseDir, "Work");
+            AppSettings.DirOverride = Profiles.DirOf(baseDir, Profiles.DefaultName);
+
+            var page = new Hakata.Views.Settings.ProfilesPage();
+            var vm = new ProfilesViewModel();
+            page.DataContext = vm;
+            var host = new Avalonia.Controls.Window { Content = page, Width = 800, Height = 600 };
+            host.Show();
+            Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+
+            var list = page.FindControl<Avalonia.Controls.ListBox>("ProfileList");
+            Assert.NotNull(list);
+            Assert.Equal(2, list.ItemCount);
+            Assert.Equal(Profiles.DefaultName, (list.SelectedItem as ProfilesViewModel.ProfileRow)?.Name);
+
+            list.SelectedIndex = 1;
+            Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            Assert.Equal("Work", vm.Selected?.Name);
+            Assert.Equal("Work", page.RenameProfileBox.Text);
+            host.Close();
+
+            // MainHeader profile menu populates choices and updates label
+            var header = new Hakata.Views.Main.MainHeader();
+            var headerHost = new Window { Content = header, Width = 800, Height = 100 };
+            headerHost.Show();
+            Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            var profileBtn = header.FindControl<Button>("ProfileButton");
+            var menuList = header.FindControl<ItemsControl>("ProfileMenuList");
+            Assert.NotNull(profileBtn);
+            Assert.NotNull(menuList);
+            profileBtn.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            var items = Assert.IsAssignableFrom<System.Collections.Generic.IReadOnlyList<Hakata.ViewModels.ProfileMenuChoice>>(menuList.ItemsSource);
+            Assert.Equal(2, items.Count);
+            Assert.Contains(items, c => c.Name == Profiles.DefaultName && c.IsCurrent);
+            Assert.Contains(items, c => c.Name == "Work" && !c.IsCurrent);
+            headerHost.Close();
+        }
+        finally
+        {
+            AppSettings.DirOverride = savedOverride;
+            Environment.SetEnvironmentVariable("HAKATA_HOME", savedHome);
+            try { Directory.Delete(baseDir, recursive: true); } catch { }
+        }
+    }
+
+    [Fact]
+    public void UnifiedProfileEncryptionAndSeamlessMigration()
+    {
+        var baseDir = Path.Combine(Path.GetTempPath(), "hakata-test-" + Guid.NewGuid().ToString("n"));
+        var savedHome = Environment.GetEnvironmentVariable("HAKATA_HOME");
+        var savedOverride = AppSettings.DirOverride;
+        try
+        {
+            Environment.SetEnvironmentVariable("HAKATA_HOME", baseDir);
+            var dir = Profiles.Create(baseDir, "SecureWork");
+            AppSettings.DirOverride = dir;
+
+            // 1. Legacy plaintext settings.json migrates silently on first Load()
+            var settingsPath = Path.Combine(dir, "settings.json");
+            File.WriteAllText(settingsPath,
+                "{\"Providers\":[{\"Name\":\"legacy\",\"BaseUrl\":\"https://api.example/v1\",\"ApiKey\":\"sk-legacy\",\"Model\":\"gpt-test\"}],\"StandardModel\":\"gpt-test\"}");
+            Assert.False(HistoryCrypto.IsEncryptedAt(settingsPath), "precondition: legacy settings.json starts as plaintext");
+
+            var migrated = SettingsService.Load();
+            Assert.False(migrated.PersistenceDisabled);
+            Assert.Single(migrated.Providers);
+            Assert.Equal("sk-legacy", migrated.Providers[0].ApiKey);
+            Assert.True(HistoryCrypto.IsEncryptedAt(settingsPath), "migration: settings.json is silently encrypted on Load");
+            Assert.True(File.Exists(HistoryCrypto.KeyPath(dir)), "migration: profile key file is created");
+
+            // Reloading encrypted settings.json works transparently without user intervention
+            var reloaded = SettingsService.Load();
+            Assert.False(reloaded.PersistenceDisabled);
+            Assert.Equal("sk-legacy", reloaded.Providers[0].ApiKey);
+
+            // 2. Password-protecting the profile locks both settings.json and history.db under one key
+            var dek = HistoryCrypto.LoadKey(dir)!;
+            Assert.NotNull(dek);
+            var wrapped = HistoryCrypto.WrapPassword(dek, "pass-1234");
+            File.WriteAllText(HistoryCrypto.KeyPath(dir), wrapped);
+
+            // Without unlocking, SettingsService.Load() refuses to read or overwrite
+            var locked = SettingsService.Load();
+            Assert.True(locked.PersistenceDisabled);
+            Assert.Empty(locked.Providers);
+            Assert.True(HistoryCrypto.IsEncryptedAt(settingsPath));
+
+            // With the unwrapped DEK, settings.json loads cleanly
+            var unwrapped = HistoryCrypto.UnwrapPassword(wrapped, "pass-1234");
+            Assert.NotNull(unwrapped);
+            var unlocked = SettingsService.Load(unwrapped);
+            Assert.False(unlocked.PersistenceDisabled);
+            Assert.Equal("sk-legacy", unlocked.Providers[0].ApiKey);
+
+            // 3. Resetting a locked non-running profile (including default) wipes all encrypted files
+            var defDir = Profiles.DefaultDir(baseDir);
+            Directory.CreateDirectory(defDir);
+            var defDek = HistoryCrypto.LoadOrCreateKey(defDir)!;
+            File.WriteAllText(HistoryCrypto.KeyPath(defDir), HistoryCrypto.WrapPassword(defDek, "def-pass"));
+            File.WriteAllBytes(Path.Combine(defDir, "settings.json"), HistoryCrypto.Encrypt(defDek, "{}"u8.ToArray()));
+            File.WriteAllBytes(Path.Combine(defDir, "history.db"), HistoryCrypto.Encrypt(defDek, "db"u8.ToArray()));
+
+            Profiles.Reset(baseDir, Profiles.DefaultName);
+            Assert.True(Directory.Exists(defDir));
+            Assert.False(File.Exists(HistoryCrypto.KeyPath(defDir)));
+            Assert.False(File.Exists(Path.Combine(defDir, "settings.json")));
+            Assert.False(File.Exists(Path.Combine(defDir, "history.db")));
+
+            // Resetting the currently running profile is refused
+            Assert.Throws<InvalidOperationException>(() => Profiles.Reset(baseDir, "SecureWork"));
+
+            // 4. Setting a password on a running profile keeps SettingsService.Save working
+            var svcSettings = SettingsService.Load();
+            var svc = new SettingsService(svcSettings);
+            var runningKey = HistoryCrypto.LoadOrCreateKey(dir)!;
+            File.WriteAllText(HistoryCrypto.KeyPath(dir), HistoryCrypto.WrapPassword(runningKey, "pw-running"));
+            svc.AdoptKey(runningKey);
+            svc.Save();
+            Assert.True(HistoryCrypto.IsEncryptedAt(settingsPath));
+
+            // 5. EncryptPlaintextIfPresent encrypts legacy plaintext settings on non-running profiles
+            var extraDir = Profiles.Create(baseDir, "LegacyNonRunning");
+            var extraSettings = Path.Combine(extraDir, "settings.json");
+            File.WriteAllText(extraSettings, "{\"StandardModel\":\"m1\"}");
+            var extraKey = HistoryCrypto.LoadOrCreateKey(extraDir)!;
+            SettingsService.EncryptPlaintextIfPresent(extraDir, extraKey);
+            Assert.True(HistoryCrypto.IsEncryptedAt(extraSettings));
+
+            // 6. Cloning copies settings & API keys with a fresh independent key and no history/password
+            File.WriteAllBytes(Path.Combine(dir, "history.db"), HistoryCrypto.Encrypt(runningKey, "secret-history"u8.ToArray()));
+            Assert.Throws<InvalidOperationException>(() => Profiles.CloneSettings(baseDir, "SecureWork", "ClonedLocked"));
+            var clonedDir = Profiles.CloneSettings(baseDir, "SecureWork", "ClonedWork", sourceDek: runningKey);
+            Assert.True(File.Exists(Path.Combine(clonedDir, "settings.json")));
+            Assert.False(File.Exists(Path.Combine(clonedDir, "history.db")), "clone must not copy translation history");
+            Assert.False(HistoryCrypto.IsPasswordKeyFile(clonedDir), "clone must not copy password protection");
+            var clonedKey = HistoryCrypto.LoadKey(clonedDir)!;
+            Assert.NotNull(clonedKey);
+            Assert.False(clonedKey.SequenceEqual(runningKey), "clone must generate a fresh independent DEK");
+            AppSettings.DirOverride = clonedDir;
+            var clonedLoaded = SettingsService.Load();
+            Assert.Single(clonedLoaded.Providers);
+            Assert.Equal("sk-legacy", clonedLoaded.Providers[0].ApiKey);
+
+            // 7. ProfilesViewModel clone workflow suggests a free name and creates the clone
+            var vm = new ProfilesViewModel();
+            vm.Selected = vm.Rows.First(r => r.Name == "ClonedWork");
+            vm.StartCloneCommand.Execute(null);
+            Assert.True(vm.IsCloning);
+            Assert.Equal("ClonedWork copy", vm.CloneName);
+            vm.CloneCommand.Execute(null);
+            Assert.False(vm.IsCloning);
+            Assert.False(vm.StatusIsError);
+            Assert.Equal("ClonedWork copy", vm.Selected?.Name);
+            Assert.True(Directory.Exists(Profiles.DirOf(baseDir, "ClonedWork copy")!));
         }
         finally
         {

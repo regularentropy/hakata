@@ -4,8 +4,10 @@ using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using Hakata.Models;
+using Hakata.Services;
 
 namespace Hakata.Infrastructure;
 
@@ -187,6 +189,67 @@ public static class Profiles
         return dir;
     }
 
+    /// <summary>Creates <paramref name="targetName"/> and copies settings (including API keys and presets)
+    /// from <paramref name="sourceName"/>, encrypted under a fresh independent key for the new profile.
+    /// History, lock files, and passwords are not copied.</summary>
+    public static string CloneSettings(
+        string baseDir, string sourceName, string targetName,
+        byte[]? sourceDek = null, AppSettings? fallbackSourceSettings = null)
+    {
+        var source = List(baseDir).FirstOrDefault(e => NameEquals(e.Name, sourceName))
+            ?? throw new InvalidOperationException($"profile '{sourceName}' does not exist");
+        if (HeldByOtherInstance(source.Dir))
+            throw new InvalidOperationException("the profile is running in another instance");
+        if (!IsValidName(targetName))
+            throw new InvalidOperationException($"invalid profile name '{targetName}'");
+        if (List(baseDir).Any(e => NameEquals(e.Name, targetName)))
+            throw new InvalidOperationException($"profile '{targetName}' already exists");
+
+        AppSettings? clonedSettings = null;
+        var sourceSettingsPath = Path.Combine(source.Dir, "settings.json");
+        if (File.Exists(sourceSettingsPath))
+        {
+            var bytes = StoreFile.ReadAllBytesCapped(sourceSettingsPath, StoreFile.MaxStoreBytes);
+            if (HistoryCrypto.IsEncrypted(bytes))
+            {
+                var read = sourceDek is not null
+                    ? new HistoryCrypto.KeyRead(HistoryCrypto.KeyKind.Machine, sourceDek)
+                    : HistoryCrypto.ReadKey(source.Dir);
+                if (read.Kind == HistoryCrypto.KeyKind.Password)
+                    throw new InvalidOperationException($"'{source.Name}' is password-protected — unlock it to clone");
+                if (read.Dek is null)
+                    throw new InvalidOperationException($"could not read key for '{source.Name}'");
+                bytes = HistoryCrypto.Decrypt(read.Dek, bytes);
+            }
+            clonedSettings = JsonSerializer.Deserialize<AppSettings>(bytes, AppJson.Options)
+                ?? throw new InvalidOperationException($"could not read settings from '{source.Name}'");
+            SettingsService.Normalize(clonedSettings);
+        }
+        else if (fallbackSourceSettings is not null)
+        {
+            var json = JsonSerializer.SerializeToUtf8Bytes(fallbackSourceSettings, AppJson.Options);
+            clonedSettings = JsonSerializer.Deserialize<AppSettings>(json, AppJson.Options);
+            if (clonedSettings is not null) SettingsService.Normalize(clonedSettings);
+        }
+
+        var targetDir = Create(baseDir, targetName);
+        try
+        {
+            if (clonedSettings is not null)
+            {
+                var targetKey = HistoryCrypto.LoadOrCreateKey(targetDir)
+                    ?? throw new InvalidOperationException("could not create profile key");
+                SettingsService.WriteEncryptedSettings(Path.Combine(targetDir, "settings.json"), targetKey, clonedSettings);
+            }
+            return targetDir;
+        }
+        catch
+        {
+            try { Directory.Delete(targetDir, recursive: true); } catch { }
+            throw;
+        }
+    }
+
     /// <summary>The shared Rename/Delete guard: the named profile must exist, and must not be the
     /// default, this run's own dir, or held by another live instance — Directory.Move/Delete on it
     /// would destroy live data. The verb ("renamed"/"deleted") only shapes the default-profile message.</summary>
@@ -242,6 +305,46 @@ public static class Profiles
         if (!guard.TryAcquire(entry.Dir))
             throw new InvalidOperationException("the profile is running in another instance");
         Directory.Delete(entry.Dir, recursive: true);
+    }
+
+    /// <summary>Erases all data in a non-running profile (including the built-in default) so a
+    /// forgotten password can be cleared without leaving orphaned encrypted files behind.</summary>
+    public static void Reset(string baseDir, string name)
+    {
+        var entry = List(baseDir).FirstOrDefault(e => NameEquals(e.Name, name))
+            ?? throw new InvalidOperationException($"profile '{name}' does not exist");
+        if (SameDir(entry.Dir, AppSettings.Dir))
+            throw new InvalidOperationException("the running app uses this profile");
+        if (HeldByOtherInstance(entry.Dir))
+            throw new InvalidOperationException("the profile is running in another instance");
+        using var guard = new InstanceGuard();
+        if (!guard.TryAcquire(entry.Dir))
+            throw new InvalidOperationException("the profile is running in another instance");
+        ClearProfileContents(entry.Dir);
+    }
+
+    /// <summary>Clears all files in a profile directory already guarded by this process at startup
+    /// before services load.</summary>
+    internal static void ResetCurrentDirOnStartup(string dir) => ClearProfileContents(dir);
+
+    static void ClearProfileContents(string dir)
+    {
+        if (Directory.Exists(dir))
+        {
+            foreach (var file in Directory.EnumerateFiles(dir))
+            {
+                if (string.Equals(Path.GetFileName(file), "app.lock", StringComparison.OrdinalIgnoreCase))
+                    continue;
+                File.Delete(file);
+            }
+            foreach (var sub in Directory.EnumerateDirectories(dir))
+                Directory.Delete(sub, recursive: true);
+        }
+        else
+        {
+            Directory.CreateDirectory(dir);
+        }
+        StoreFile.RestrictDir(dir);
     }
 
     /// <summary>True when a live instance other than this one holds the dir's guard. Directory.Move/Delete

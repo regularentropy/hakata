@@ -22,11 +22,10 @@ public partial class SettingsWindow : Window
     // discard prompt, so the Closing handler below never re-asks for those
     bool closeConfirmed;
     bool skipInitialActivate;
-    bool isClosed;
 
     public SettingsWindow() : this(new SettingsViewModel(new SettingsService(new AppSettings())), new History()) { }
 
-    public SettingsWindow(SettingsViewModel viewModel, History history)
+    public SettingsWindow(SettingsViewModel viewModel, History history, SettingsService? settingsService = null)
     {
         this.viewModel = viewModel;
         InitializeComponent();
@@ -42,7 +41,7 @@ public partial class SettingsWindow : Window
             _ = SafeUi.Guard(ConfirmDiscardAsync);
         };
         // closing abandons the view model; its pending probe must not keep running past the dialog
-        Closed += (_, _) => { isClosed = true; viewModel.Providers.CancelPending(); };
+        Closed += (_, _) => viewModel.Providers.CancelPending();
         AddHandler(KeyDownEvent, OnKeyDown, RoutingStrategies.Tunnel);
 
         // a click or Down opens any picker, including the provider rows a template builds; tabbing
@@ -50,8 +49,8 @@ public partial class SettingsWindow : Window
         PickerUi.EnableOnDemand(this);
 
         // wire child pages to their respective view models and window context
-        DisplayPageView.Initialize(dir, history, viewModel, this);
         PresetsPageView.Initialize(viewModel, this);
+        ProfilesPageView.Initialize(history, settingsService ?? viewModel.Service, this);
         ProfilesPageView.DataContext = viewModel.Profiles;
         PresetsPageView.DataContext = viewModel.Presets;
         AboutPageView.DataContext = viewModel.About;
@@ -83,18 +82,10 @@ public partial class SettingsWindow : Window
         if (viewModel.IsFirstRun) Opened += (_, _) => ProvidersPageView.FirstProviderField()?.Focus();
     }
 
-    /// <summary>Loads the key-file protection state and profile list off the UI thread after the window opens.</summary>
+    /// <summary>Loads the profile list off the UI thread after the window opens.</summary>
     async Task OnOpenedAsync()
     {
-        var keyCheck = Task.Run(() =>
-        {
-            try { return HistoryCrypto.IsPasswordKeyFile(dir); }
-            catch (Exception) { return false; }
-        });
-        var profilesTask = viewModel.Profiles.RefreshAsync();
-        var isPassword = await keyCheck;
-        if (!isClosed) DisplayPageView.ApplyPasswordState(isPassword);
-        await profilesTask;
+        await viewModel.Profiles.RefreshAsync();
     }
 
     /// <summary>The X was clicked with unsaved edits: offer to discard them, then close for real.</summary>
@@ -140,6 +131,12 @@ public partial class SettingsWindow : Window
                     e.Handled = true;
                     if (viewModel.Profiles.RenameCommand.CanExecute(null))
                         viewModel.Profiles.RenameCommand.Execute(null);
+                    return;
+                }
+                if (ReferenceEquals(box, ProfilesPageView.CloneProfileBox))
+                {
+                    e.Handled = true;
+                    _ = ProfilesPageView.ExecuteCloneAsync();
                     return;
                 }
                 if (ReferenceEquals(box, PresetsPageView.PresetNameBox))

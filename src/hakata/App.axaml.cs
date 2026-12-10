@@ -94,12 +94,54 @@ public partial class App : Application
                     }
                 }
             }
-            services = AppServices.Create();
+            byte[]? profileDek = null;
+            while (HistoryCrypto.ReadKey(AppSettings.Dir).Kind == HistoryCrypto.KeyKind.Password)
+            {
+                var profiles = Profiles.List(Profiles.BaseDir);
+                var currentName = Profiles.ActiveNameForDir(Profiles.BaseDir, AppSettings.Dir);
+                var canSwitch = string.IsNullOrEmpty(Environment.GetEnvironmentVariable("HAKATA_HOME")) && profiles.Count >= 2;
+                var unlock = await PasswordWindow.PromptProfileUnlockAsync(null, AppSettings.Dir, currentName, canSwitch, allowResetProfile: !canSwitch);
+                if (unlock.Dek is { } dek)
+                {
+                    profileDek = dek;
+                    break;
+                }
+                if (unlock.ResetProfile)
+                {
+                    Profiles.ResetCurrentDirOnStartup(AppSettings.Dir);
+                    break;
+                }
+                if (!unlock.SwitchProfile)
+                {
+                    desktop.Shutdown();
+                    return;
+                }
+                var chosen = await ProfilePickerWindow.PickAsync(null, profiles, currentName);
+                if (chosen is null)
+                {
+                    desktop.Shutdown();
+                    return;
+                }
+                var newDir = Profiles.DirOf(Profiles.BaseDir, chosen);
+                if (newDir is null || Profiles.SameDir(newDir, AppSettings.Dir)) continue;
+                if (Program.Guard.TrySwitch(newDir))
+                {
+                    AppSettings.DirOverride = newDir;
+                    Program.CrashLogPath = Path.Combine(newDir, "crash.log");
+                    await SetActivePointerAsync(Profiles.BaseDir, chosen);
+                }
+                else
+                {
+                    Program.RaiseInstance(newDir);
+                    desktop.Shutdown();
+                    return;
+                }
+            }
+            services = AppServices.Create(profileDek);
             var history = services.GetRequiredService<History>();
             if (history.NeedsPassword)
             {
-                // unlock before the main window shows; cancelling the prompt closes the app
-                // instead of opening it over a locked store
+                // fallback unlock if key state changed between check and load
                 if (await PasswordWindow.PromptUnlockAsync(null, history.LoadWithPassword) is null)
                 {
                     desktop.Shutdown();
@@ -184,7 +226,15 @@ public partial class App : Application
                 // the catch below is the only rollback path, and a throw before it would leave the
                 // old window disabled with the guard and dir stuck on the new profile
                 if (oldWindow is not null) oldWindow.IsEnabled = false; // no input on the old window during the swap
-                newServices = AppServices.Create();
+                byte[]? targetDek = null;
+                if (HistoryCrypto.ReadKey(newDir).Kind == HistoryCrypto.KeyKind.Password)
+                {
+                    var unlock = await PasswordWindow.PromptProfileUnlockAsync(oldWindow, newDir, name, allowSwitchProfile: false);
+                    if (unlock.Dek is null)
+                        throw new OperationCanceledException("unlock cancelled"); // roll back to the old profile
+                    targetDek = unlock.Dek;
+                }
+                newServices = AppServices.Create(targetDek);
                 var history = newServices.GetRequiredService<History>();
                 if (history.NeedsPassword)
                 {

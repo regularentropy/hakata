@@ -66,6 +66,7 @@ public partial class MainWindow : Window, TranslateViewModel.IKeyboardHost
         ApplySidebarColumn();
 
         HeaderView.SettingsRequested += async (_, _) => await SafeUi.Guard(() => OpenSettingsAsync());
+        HeaderView.ProfilesSettingsRequested += async (_, _) => await SafeUi.Guard(() => OpenSettingsAsync(4));
         FooterView.NewRequested += (_, _) =>
         {
             ViewModel.ClearAllCommand.Execute(null);

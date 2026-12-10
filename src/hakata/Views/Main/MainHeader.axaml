@@ -60,6 +60,47 @@
           </Button.Flyout>
         </Button>
 
+        <Button x:Name="ProfileButton" Classes="providerLabel"
+                Click="OnProfileButtonClick" VerticalAlignment="Center" Margin="0,0,4,0"
+                Padding="8,3"
+                AutomationProperties.Name="Switch profile"
+                ToolTip.Tip="Active workspace profile. Click to switch or manage profiles.">
+          <StackPanel Orientation="Horizontal" Spacing="5">
+            <mi:MaterialIcon Kind="AccountOutline" IconSize="13" VerticalAlignment="Center"/>
+            <TextBlock x:Name="ProfileLabel" Text="default" TextTrimming="CharacterEllipsis" MaxWidth="140" VerticalAlignment="Center"/>
+            <mi:MaterialIcon Kind="ChevronDown" IconSize="13" VerticalAlignment="Center"/>
+          </StackPanel>
+          <Button.Flyout>
+            <Flyout Placement="Bottom" VerticalOffset="5">
+              <StackPanel Width="260" Spacing="2">
+                <TextBlock Classes="title" Text="Profiles" Margin="8,4,8,2"/>
+                <ScrollViewer MaxHeight="280" HorizontalScrollBarVisibility="Disabled">
+                  <ItemsControl x:Name="ProfileMenuList">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="vm:ProfileMenuChoice" x:CompileBindings="True">
+                        <Button Classes="menuRow" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                                Click="OnProfilePicked" CommandParameter="{Binding}">
+                          <Grid ColumnDefinitions="16,*,Auto" ColumnSpacing="6">
+                            <mi:MaterialIcon Grid.Column="0" Kind="Check" IconSize="13" IsVisible="{Binding IsCurrent}"
+                                             VerticalAlignment="Center" Foreground="{DynamicResource Accent}"/>
+                            <TextBlock Grid.Column="1" Text="{Binding Name}" TextTrimming="CharacterEllipsis"
+                                       VerticalAlignment="Center"/>
+                            <TextBlock Grid.Column="2" Text="{Binding Badge}" Classes="small"
+                                       Foreground="{DynamicResource TextMuted}" VerticalAlignment="Center"/>
+                          </Grid>
+                        </Button>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </ScrollViewer>
+                <Border Height="1" Background="{DynamicResource LineSoft}" Margin="4,4"/>
+                <Button Classes="menuRow" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+                        Click="OnManageProfiles" Content="Manage profiles…"/>
+              </StackPanel>
+            </Flyout>
+          </Button.Flyout>
+        </Button>
+
         <c:IconButton x:Name="ShortcutsButton" Icon="KeyboardOutline" IconSize="16" Padding="6,3"
                       ToolTip.Tip="Keyboard shortcuts" AutomationProperties.Name="Keyboard shortcuts">
           <c:IconButton.Flyout>

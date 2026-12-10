@@ -6,6 +6,7 @@ using System.Net.Sockets;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
+using Hakata.Models;
 using Hakata.Services;
 using Hakata.ViewModels;
 using Hakata.Views;
@@ -15,10 +16,12 @@ namespace Hakata.Infrastructure;
 /// <summary>Composition root: the only place the object graph is registered.</summary>
 public static class AppServices
 {
-    public static IServiceCollection AddHakata(this IServiceCollection services)
+    public static IServiceCollection AddHakata(this IServiceCollection services, byte[]? profileDek = null)
     {
-        var settings = SettingsService.Load();
+        profileDek ??= HistoryCrypto.LoadKey(AppSettings.Dir);
+        var settings = SettingsService.Load(profileDek);
         var history = new History();
+        if (profileDek is not null) history.AdoptKey(profileDek);
         history.Load();
 
         services.AddSingleton(settings);
@@ -41,7 +44,7 @@ public static class AppServices
         {
             Timeout = TimeSpan.FromMinutes(5),
         });
-        services.AddSingleton(new SettingsService(settings));
+        services.AddSingleton(new SettingsService(settings, profileDek));
         services.AddSingleton<IAudioRecorder, MicrophoneRecorder>();
         services.AddSingleton<ISpeechPlayer, SpeechPlayer>();
         services.AddSingleton(sp => new OpenAiCompatibleProvider(sp.GetRequiredService<HttpClient>(), settings));
@@ -61,7 +64,8 @@ public static class AppServices
         return services;
     }
 
-    public static ServiceProvider Create() => new ServiceCollection().AddHakata().BuildServiceProvider();
+    public static ServiceProvider Create(byte[]? profileDek = null) =>
+        new ServiceCollection().AddHakata(profileDek).BuildServiceProvider();
 
     /// <summary>Socket-level credential guard on the main client: the host is
     /// resolved once and judged on exactly the returned addresses (LinkGuard.MaySendCredentials);

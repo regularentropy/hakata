@@ -276,12 +276,22 @@
         <Style Selector="MenuItem.armed">
             <Setter Property="Foreground" Value="{DynamicResource Danger}"/>
         </Style>
+        <!-- ToggleSwitch inherits from ToggleButton/Button in Avalonia, so reset :is(Button)'s box -->
         <Style Selector="ToggleSwitch">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="CornerRadius" Value="0"/>
             <Setter Property="OnContent" Value=""/>
             <Setter Property="OffContent" Value=""/>
             <Setter Property="MinWidth" Value="0"/>
             <Setter Property="Padding" Value="0"/>
             <Setter Property="VerticalAlignment" Value="Center"/>
+        </Style>
+        <Style Selector="ToggleSwitch /template/ ContentPresenter">
+            <Setter Property="Background" Value="Transparent"/>
+        </Style>
+        <Style Selector="ToggleSwitch:checked /template/ ContentPresenter">
+            <Setter Property="Background" Value="Transparent"/>
         </Style>
         <Style Selector="TabControl.nav">
             <Setter Property="ItemsPanel">
@@ -363,7 +373,37 @@
             <Setter Property="CornerRadius" Value="6"/>
             <Setter Property="FontSize" Value="13"/>
             <Setter Property="MinHeight" Value="32"/>
-            <Setter Property="Width" Value="130"/>
+            <Setter Property="MinWidth" Value="150"/>
+            <Setter Property="ClipToBounds" Value="False"/>
+        </Style>
+        <Style Selector="NumericUpDown ButtonSpinner">
+            <Setter Property="ClipToBounds" Value="False"/>
+        </Style>
+        <Style Selector="NumericUpDown DataValidationErrors">
+            <Setter Property="ClipToBounds" Value="False"/>
+        </Style>
+        <Style Selector="NumericUpDown TextBox">
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="CornerRadius" Value="0"/>
+            <Setter Property="MinHeight" Value="0"/>
+            <Setter Property="MinWidth" Value="0"/>
+            <Setter Property="Background" Value="Transparent"/>
+        </Style>
+        <Style Selector="NumericUpDown RepeatButton">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource Line}"/>
+            <Setter Property="CornerRadius" Value="0"/>
+            <Setter Property="BorderThickness" Value="1,0,0,0"/>
+        </Style>
+        <Style Selector="NumericUpDown RepeatButton /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="CornerRadius" Value="0"/>
+        </Style>
+        <Style Selector="NumericUpDown RepeatButton#PART_DecreaseButton">
+            <Setter Property="CornerRadius" Value="0,5,5,0"/>
+        </Style>
+        <Style Selector="NumericUpDown RepeatButton#PART_DecreaseButton /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="CornerRadius" Value="0,5,5,0"/>
         </Style>
         <!-- Fluent wraps flyout content in 12,11,12,12 of air; the two-row price flyout only needs a rim -->
         <Style Selector="FlyoutPresenter.compact">
@@ -713,6 +753,7 @@
         </Style>
         <!-- the two price fields in the footer flyout: identical twins, one style -->
         <Style Selector="NumericUpDown.price">
+            <Setter Property="MinWidth" Value="0"/>
             <Setter Property="Width" Value="96"/>
             <Setter Property="ShowButtonSpinner" Value="False"/>
             <Setter Property="Minimum" Value="0"/>

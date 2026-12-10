@@ -2,6 +2,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:c="using:Hakata.Controls"
              xmlns:conv="using:Avalonia.Data.Converters"
+             xmlns:mi="using:Material.Icons.Avalonia"
              xmlns:vm="using:Hakata.ViewModels"
              x:Class="Hakata.Views.Settings.ProfilesPage"
              x:DataType="vm:ProfilesViewModel"
@@ -9,82 +10,222 @@
   <Grid RowDefinitions="Auto,*">
     <c:SettingsPageHeader Grid.Row="0"
                           Title="Profiles"
-                          Subtitle="Separate data folders for history, settings, and keys. Changes apply immediately."
-                          HelpExplanation="A profile is a separate data folder under the app's profiles/ directory: its own history, settings and keys. The 'built-in' row is the default profile and cannot be renamed or deleted. The 'default' chip marks the profile a plain launch opens, 'running here' is this instance. Select a row, then Switch loads that profile in this window — double-clicking a row does the same. A row marked 'running elsewhere' is open in another instance."/>
+                          Subtitle="Separate workspaces for translation history, API keys, and settings."
+                          HelpExplanation="Each profile stores its own history, API keys, and preferences in a separate folder. Switch profiles in-place without restarting, or open another profile in a second window. The startup default is the profile opened on a plain launch.">
+      <Border Classes="pill" Background="{DynamicResource ChipBg}" Padding="10,4" VerticalAlignment="Center">
+        <TextBlock Classes="chip" Text="{Binding ProfileCountText}"/>
+      </Border>
+    </c:SettingsPageHeader>
 
     <ScrollViewer Grid.Row="1" Classes="page">
-      <StackPanel>
+      <StackPanel Spacing="12">
+        <!-- Create new profile card -->
         <Border Classes="card page">
-          <StackPanel Spacing="10">
-            <ListBox x:Name="ProfileList" ItemsSource="{Binding Rows}" SelectedItem="{Binding Selected, Mode=TwoWay}"
-                     MaxHeight="240" MinHeight="80" DoubleTapped="OnProfileDoubleTapped"
-                     AutomationProperties.Name="Profiles">
-              <ListBox.ItemTemplate>
-                <DataTemplate x:DataType="vm:ProfilesViewModel+ProfileRow">
-                  <StackPanel Spacing="2">
-                    <StackPanel Classes="actionRow">
-                      <TextBlock Text="{Binding Name}" Classes="title" VerticalAlignment="Center"/>
-                      <Border Classes="pill" Background="{DynamicResource Accent}"
-                              IsVisible="{Binding IsLaunchDefault}" VerticalAlignment="Center">
-                        <TextBlock Classes="chip" Text="default" Foreground="{DynamicResource AccentText}"/>
-                      </Border>
-                      <Border Classes="pill" Background="{DynamicResource ChipBg}"
-                              IsVisible="{Binding IsDefault}" VerticalAlignment="Center">
-                        <TextBlock Classes="chip" Text="built-in"/>
-                      </Border>
-                      <Border Classes="pill" Background="{DynamicResource ChipBg}"
-                              IsVisible="{Binding IsRunning}" VerticalAlignment="Center">
-                        <TextBlock Classes="chip" Text="running here"/>
-                      </Border>
-                      <Border Classes="pill" Background="{DynamicResource ChipBg}"
-                              IsVisible="{Binding Running}" VerticalAlignment="Center">
-                        <TextBlock Classes="chip" Text="running elsewhere" Foreground="{DynamicResource Warn}"/>
-                      </Border>
-                    </StackPanel>
-                    <TextBlock Text="{Binding Dir}" Classes="hint"/>
-                  </StackPanel>
-                </DataTemplate>
-              </ListBox.ItemTemplate>
-            </ListBox>
-            <Border Height="1" Background="{DynamicResource LineSoft}"/>
+          <StackPanel Spacing="6">
             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-              <TextBox x:Name="NewProfileNameBox" Text="{Binding NewName, Mode=TwoWay}" PlaceholderText="New profile name"
+              <TextBox x:Name="NewProfileNameBox" Text="{Binding NewName, Mode=TwoWay}"
+                       PlaceholderText="Create a new workspace (e.g. Work, Personal, Legal)…"
                        AutomationProperties.Name="New profile name"/>
-              <c:IconButton Classes="settings" Grid.Column="1" Icon="PlusThick" Label="Create" Command="{Binding CreateCommand}"
-                            ToolTip.Tip="Create a profile with the name on the left"
+              <c:IconButton Classes="settings" Grid.Column="1" Icon="PlusThick" Label="New profile"
+                            Command="{Binding CreateCommand}"
+                            ToolTip.Tip="Create a new profile workspace"
                             AutomationProperties.Name="Create profile"/>
             </Grid>
+            <TextBlock Classes="hint" Foreground="{DynamicResource Warn}" Text="{Binding NewNameHint}"
+                       IsVisible="{Binding HasNewNameHint}"/>
           </StackPanel>
         </Border>
 
-        <c:SettingsSection Header="Selected profile"
-                           Description="Switch, launch in another window, rename, or delete.">
+        <!-- Workspaces list card -->
+        <Border Classes="card page">
+          <ListBox x:Name="ProfileList" ItemsSource="{Binding Rows}" SelectedItem="{Binding Selected, Mode=TwoWay}"
+                   MaxHeight="260" MinHeight="80" DoubleTapped="OnProfileDoubleTapped"
+                   AutomationProperties.Name="Profiles">
+            <ListBox.ItemTemplate>
+              <DataTemplate x:DataType="vm:ProfilesViewModel+ProfileRow">
+                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10" Margin="0,2">
+                  <ToolTip.Tip>
+                    <TextBlock Text="{Binding Dir}" TextWrapping="NoWrap"/>
+                  </ToolTip.Tip>
+
+                  <!-- Profile avatar badge -->
+                  <Border Grid.Column="0" Width="32" Height="32" CornerRadius="8"
+                          Background="{DynamicResource ChipBg}" VerticalAlignment="Center">
+                    <mi:MaterialIcon Kind="AccountOutline" IconSize="17"
+                                     Foreground="{DynamicResource TextMuted}"
+                                     HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                  </Border>
+
+                  <!-- Name, status pills, and clean subtitle -->
+                  <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                      <TextBlock Text="{Binding Name}" Classes="title" VerticalAlignment="Center"/>
+                      <Border Classes="pill" Background="{DynamicResource Accent}"
+                              IsVisible="{Binding IsRunning}" VerticalAlignment="Center">
+                        <TextBlock Classes="chip" Text="Current" Foreground="{DynamicResource AccentText}"/>
+                      </Border>
+                      <Border Classes="pill" Background="{DynamicResource ChipBg}"
+                              IsVisible="{Binding Running}" VerticalAlignment="Center">
+                        <TextBlock Classes="chip" Text="Open elsewhere" Foreground="{DynamicResource Warn}"/>
+                      </Border>
+                      <Border Classes="pill" Background="{DynamicResource ChipBg}"
+                              IsVisible="{Binding IsLaunchDefault}" VerticalAlignment="Center">
+                        <TextBlock Classes="chip" Text="Startup default"/>
+                      </Border>
+                      <mi:MaterialIcon Kind="LockOutline" IconSize="12"
+                                       Foreground="{DynamicResource TextMuted}"
+                                       IsVisible="{Binding IsProtected}"
+                                       VerticalAlignment="Center"/>
+                    </StackPanel>
+                    <TextBlock Text="{Binding Subtitle}" Classes="hint"/>
+                  </StackPanel>
+
+                  <!-- Quick 1-click row action -->
+                  <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                    <c:IconButton Classes="settings rowAction" Icon="SwapHorizontal" Label="Switch"
+                                  Click="OnRowSwitchClick" IsVisible="{Binding CanSwitch}"
+                                  ToolTip.Tip="Switch this window to this profile"
+                                  AutomationProperties.Name="Switch to profile"/>
+                    <c:IconButton Classes="settings rowAction" Icon="OpenInApp" Label="Focus"
+                                  Click="OnRowFocusClick" IsVisible="{Binding CanFocus}"
+                                  ToolTip.Tip="Bring the open window for this profile to the front"
+                                  AutomationProperties.Name="Focus profile window"/>
+                  </StackPanel>
+                </Grid>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+        </Border>
+
+        <!-- Selected profile inspector & actions -->
+        <c:SettingsSection Header="{Binding SelectedHeader}"
+                           Description="{Binding SelectedDir}"
+                           IsVisible="{Binding HasSelected}">
+          <c:SettingsSection.HeaderAction>
+            <c:IconButton Classes="settings" Icon="FolderOpenOutline" Label="Open folder"
+                          Click="OnOpenFolderClick"
+                          ToolTip.Tip="Open this profile's data folder in your file manager"
+                          AutomationProperties.Name="Open profile folder"/>
+          </c:SettingsSection.HeaderAction>
+
           <StackPanel Spacing="10">
-          <StackPanel Orientation="Horizontal" Spacing="8">
-            <c:IconButton Classes="settings" Icon="ArrowLeftRight" Label="Switch" Command="{Binding SwitchCommand}"
-                          ToolTip.Tip="Load the selected profile in this window now"
-                          AutomationProperties.Name="Switch profile"/>
-            <c:IconButton Classes="settings" Icon="OpenInNew" Label="Open in new instance" Command="{Binding OpenNewCommand}"
-                          ToolTip.Tip="Run the selected profile in a second app instance"
-                          AutomationProperties.Name="Open in new instance"/>
-            <c:IconButton Classes="settings" Icon="CheckCircle" Label="Set as default" Command="{Binding SetDefaultCommand}"
-                          ToolTip.Tip="Make the selected profile the one a plain launch opens (marked 'default') — no switch now"
-                          AutomationProperties.Name="Set as default"/>
-          </StackPanel>
-          <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
-            <TextBox x:Name="RenameProfileNameBox" Text="{Binding RenameName, Mode=TwoWay}" PlaceholderText="Rename the selected profile to…"
-                     AutomationProperties.Name="Rename profile to"/>
-            <c:IconButton Classes="settings" Grid.Column="1" Icon="PencilOutline" Label="Rename" Command="{Binding RenameCommand}"
-                          ToolTip.Tip="Rename the selected profile to the name on the left"
-                          AutomationProperties.Name="Rename profile"/>
-            <c:IconButton Classes="settings" Grid.Column="2" Icon="Delete" Label="{Binding DeleteText}" Command="{Binding DeleteCommand}"
-                          Classes.armed="{Binding DeleteArmed}"
-                          ToolTip.Tip="Delete the selected profile and its data — asked twice"
-                          AutomationProperties.Name="{Binding DeleteAutomationName}"/>
-          </Grid>
-          <TextBlock Classes="hint" Classes.error="{Binding StatusIsError}" Text="{Binding Status}"
-                     IsVisible="{Binding Status, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}"
-                     AutomationProperties.Name="Profile status"/>
+            <!-- Workspace actions -->
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <c:IconButton Classes="settings" Icon="SwapHorizontal" Label="Switch here"
+                            Command="{Binding SwitchCommand}"
+                            IsVisible="{Binding CanSwitchSelected}"
+                            ToolTip.Tip="Load this profile in the current window"
+                            AutomationProperties.Name="Switch profile"/>
+              <c:IconButton Classes="settings" Icon="OpenInApp" Label="Focus window"
+                            Command="{Binding FocusSelectedCommand}"
+                            IsVisible="{Binding CanFocusSelected}"
+                            ToolTip.Tip="Bring the other window running this profile to the front"
+                            AutomationProperties.Name="Focus profile window"/>
+              <c:IconButton Classes="settings" Icon="OpenInNew" Label="New window"
+                            Command="{Binding OpenNewCommand}"
+                            IsEnabled="{Binding CanOpenNewSelected}"
+                            ToolTip.Tip="Launch this profile in a separate window"
+                            AutomationProperties.Name="Open in new instance"/>
+              <c:IconButton Classes="settings" Icon="StarOutline" Label="Set as default"
+                            Command="{Binding SetDefaultCommand}"
+                            IsEnabled="{Binding CanSetDefaultSelected}"
+                            ToolTip.Tip="Open this profile automatically on a plain launch"
+                            AutomationProperties.Name="Set as default"/>
+              <c:IconButton x:Name="CloneProfileButton" Classes="settings" Icon="ContentCopy" Label="Clone…"
+                            Click="OnStartCloneClick"
+                            IsEnabled="{Binding CanCloneSelected}"
+                            ToolTip.Tip="Create a new profile with a copy of this profile's settings and API keys"
+                            AutomationProperties.Name="Clone profile settings"/>
+            </StackPanel>
+
+            <!-- Inline clone bar -->
+            <Border Background="{DynamicResource ControlBg}" CornerRadius="6" Padding="10,8"
+                    IsVisible="{Binding IsCloning}">
+              <StackPanel Spacing="6">
+                <TextBlock Classes="hint" Text="Clone settings and API keys into a new profile (history and passwords are not copied):"/>
+                <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+                  <TextBox x:Name="CloneProfileNameBox" Text="{Binding CloneName, Mode=TwoWay}"
+                           PlaceholderText="New cloned profile name…"
+                           AutomationProperties.Name="Cloned profile name"/>
+                  <c:IconButton Classes="settings" Grid.Column="1" Icon="Check" Label="Create clone"
+                                Click="OnCloneConfirmClick"
+                                IsEnabled="{Binding CanConfirmClone}"
+                                ToolTip.Tip="Create the cloned profile"
+                                AutomationProperties.Name="Confirm clone profile"/>
+                  <c:IconButton Classes="settings" Grid.Column="2" Icon="Close" Label="Cancel"
+                                Command="{Binding CancelCloneCommand}"
+                                ToolTip.Tip="Cancel cloning"
+                                AutomationProperties.Name="Cancel clone profile"/>
+                </Grid>
+                <TextBlock Classes="hint" Foreground="{DynamicResource Warn}" Text="{Binding CloneNameHint}"
+                           IsVisible="{Binding HasCloneNameHint}"/>
+              </StackPanel>
+            </Border>
+
+            <Border Height="1" Background="{DynamicResource LineSoft}"/>
+
+            <!-- Profile password / encryption -->
+            <c:SettingsRow Title="Profile password"
+                           Description="Protect this profile's settings, API keys, and history with a password">
+              <StackPanel Orientation="Horizontal" Spacing="8" IsEnabled="{Binding CanManagePassword}">
+                <c:IconButton x:Name="SetPasswordButton" Classes="settings" Icon="LockOutline"
+                              Label="Set password…" Click="OnSetPasswordClick"
+                              IsVisible="{Binding SelectedIsUnprotected}"
+                              ToolTip.Tip="Wrap this profile's history key with a password"
+                              AutomationProperties.Name="Set profile password"/>
+                <c:IconButton x:Name="ChangePasswordButton" Classes="settings" Icon="LockReset"
+                              Label="Change password…" Click="OnChangePasswordClick"
+                              IsVisible="{Binding SelectedIsProtected}"
+                              ToolTip.Tip="Re-wrap this profile's history key with a new password"
+                              AutomationProperties.Name="Change profile password"/>
+                <c:IconButton x:Name="RemovePasswordButton" Classes="settings" Icon="LockOpenVariantOutline"
+                              Label="{Binding RemovePasswordText}" Click="OnRemovePasswordClick"
+                              IsVisible="{Binding SelectedIsProtected}"
+                              Classes.armed="{Binding PasswordArmed}"
+                              ToolTip.Tip="Remove password protection from this profile"
+                              AutomationProperties.Name="Remove profile password"/>
+                <c:IconButton x:Name="ResetProfileButton" Classes="settings" Icon="RestoreAlert"
+                              Label="Reset profile…" Click="OnResetProfileClick"
+                              IsVisible="{Binding CanResetSelected}"
+                              ToolTip.Tip="Forgot the password? Erase all settings, API keys, and history in this profile to start fresh"
+                              AutomationProperties.Name="Reset locked profile"/>
+              </StackPanel>
+            </c:SettingsRow>
+
+            <Border Height="1" Background="{DynamicResource LineSoft}"/>
+
+            <!-- Rename & Delete -->
+            <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+              <TextBox x:Name="RenameProfileNameBox" Text="{Binding RenameName, Mode=TwoWay}"
+                       IsReadOnly="{Binding !CanModifySelected}"
+                       PlaceholderText="Rename selected profile…"
+                       AutomationProperties.Name="Rename profile to"/>
+              <c:IconButton Classes="settings" Grid.Column="1" Icon="PencilOutline" Label="Rename"
+                            Command="{Binding RenameCommand}"
+                            IsEnabled="{Binding CanModifySelected}"
+                            ToolTip.Tip="Rename the selected profile"
+                            AutomationProperties.Name="Rename profile"/>
+              <c:IconButton Classes="settings" Grid.Column="2" Icon="DeleteOutline" Label="{Binding DeleteText}"
+                            Command="{Binding DeleteCommand}"
+                            IsEnabled="{Binding CanDeleteSelected}"
+                            Classes.armed="{Binding DeleteArmed}"
+                            ToolTip.Tip="Delete the selected profile and all of its data"
+                            AutomationProperties.Name="{Binding DeleteAutomationName}"/>
+            </Grid>
+
+            <StackPanel Orientation="Horizontal" Spacing="6" IsVisible="{Binding ShowCannotModify}">
+              <mi:MaterialIcon Kind="InformationOutline" IconSize="14" Foreground="{DynamicResource TextMuted}" VerticalAlignment="Center"/>
+              <TextBlock Classes="hint" Text="{Binding CannotModifyReason}" VerticalAlignment="Center"/>
+            </StackPanel>
+
+            <StackPanel Orientation="Horizontal" Spacing="6" IsVisible="{Binding ShowDeleteBlocked}">
+              <mi:MaterialIcon Kind="InformationOutline" IconSize="14" Foreground="{DynamicResource TextMuted}" VerticalAlignment="Center"/>
+              <TextBlock Classes="hint" Text="Set another profile as the startup default before deleting this one." VerticalAlignment="Center"/>
+            </StackPanel>
+
+            <TextBlock Classes="hint" Classes.error="{Binding StatusIsError}" Text="{Binding Status}"
+                       IsVisible="{Binding Status, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}"
+                       AutomationProperties.Name="Profile status"/>
           </StackPanel>
         </c:SettingsSection>
       </StackPanel>

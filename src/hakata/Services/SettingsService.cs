@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Security.Cryptography;
 using System.Text.Json;
 using Hakata.Infrastructure;
 using Hakata.Models;
@@ -11,16 +12,49 @@ namespace Hakata.Services;
 /// The only writer of settings.json. Save points, and nothing else: main window close, settings
 /// dialog save (theme included), the theme toggle, preset edits and an auto-filled price.
 /// </summary>
-public sealed class SettingsService(AppSettings settings)
+public sealed class SettingsService
 {
-    public AppSettings Settings { get; } = settings;
+    public AppSettings Settings { get; }
 
     // captured at construction: a hot profile swap re-points AppSettings.Dir, but this instance
     // must keep writing the profile's settings.json it was built for, never the new profile's
     readonly string dir = AppSettings.Dir;
     readonly string filePath = AppSettings.FilePath;
+    byte[]? dek;
 
-    public static AppSettings Load()
+    public SettingsService(AppSettings settings) : this(settings, dek: null) { }
+
+    internal SettingsService(AppSettings settings, byte[]? dek)
+    {
+        Settings = settings;
+        this.dek = dek;
+    }
+
+    internal void AdoptKey(byte[] key) => dek = key;
+
+    /// <summary>Encrypts a legacy plaintext settings.json in <paramref name="profileDir"/> if present
+    /// (no-op when missing, already encrypted, or unreadable).</summary>
+    internal static void EncryptPlaintextIfPresent(string profileDir, byte[] key)
+    {
+        var path = Path.Combine(profileDir, "settings.json");
+        if (!File.Exists(path) || HistoryCrypto.IsEncryptedAt(path)) return;
+        try
+        {
+            var bytes = StoreFile.ReadAllBytesCapped(path, StoreFile.MaxStoreBytes);
+            var settings = JsonSerializer.Deserialize<AppSettings>(bytes, AppJson.Options);
+            if (settings is null) return;
+            Normalize(settings);
+            WriteEncrypted(path, key, settings);
+        }
+        catch (Exception)
+        {
+            // leave unreadable or locked files untouched
+        }
+    }
+
+    public static AppSettings Load() => Load(dek: null);
+
+    internal static AppSettings Load(byte[]? dek)
     {
         // a data root this user cannot write may be owned by another local user: never read a
         // planted settings.json from it (Program.Main refuses such a root at startup; this guards
@@ -36,10 +70,63 @@ public sealed class SettingsService(AppSettings settings)
         {
             // settings.json is KB-scale; a huge one is refused before it is read, and the
             // transient posture below keeps it untouched (writing disabled this run)
-            var raw = StoreFile.ReadAllTextCapped(AppSettings.FilePath, StoreFile.MaxStoreBytes);
-            var settings = JsonSerializer.Deserialize<AppSettings>(raw, AppJson.Options) ?? Corrupt();
+            var bytes = StoreFile.ReadAllBytesCapped(AppSettings.FilePath, StoreFile.MaxStoreBytes);
+            var keyRead = dek is not null
+                ? new HistoryCrypto.KeyRead(HistoryCrypto.KeyKind.Machine, dek)
+                : HistoryCrypto.ReadKey(AppSettings.Dir);
+
+            if (HistoryCrypto.IsEncrypted(bytes))
+            {
+                var key = dek ?? (keyRead.Kind == HistoryCrypto.KeyKind.Machine ? keyRead.Dek : null);
+                if (key is null)
+                {
+                    return new AppSettings
+                    {
+                        PersistenceDisabled = true,
+                        RecoveryNotice = keyRead.Kind == HistoryCrypto.KeyKind.Password
+                            ? "settings.json is password-protected — unlock the profile to load it"
+                            : "settings.json is encrypted but history.key could not be read (another user or machine); changes are not saved this run",
+                    };
+                }
+                try
+                {
+                    bytes = HistoryCrypto.Decrypt(key, bytes);
+                }
+                catch (CryptographicException)
+                {
+                    return new AppSettings
+                    {
+                        PersistenceDisabled = true,
+                        RecoveryNotice = "settings.json does not match history.key (replaced key file or moved store); changes are not saved this run",
+                    };
+                }
+                var encryptedSettings = JsonSerializer.Deserialize<AppSettings>(bytes, AppJson.Options) ?? Corrupt();
+                Normalize(encryptedSettings);
+                StoreFile.RestrictFile(AppSettings.FilePath);
+                return encryptedSettings;
+            }
+
+            // legacy plaintext settings.json: load seamlessly and migrate in-place to encrypted storage
+            var settings = JsonSerializer.Deserialize<AppSettings>(bytes, AppJson.Options) ?? Corrupt();
             Normalize(settings);
-            StoreFile.RestrictFile(AppSettings.FilePath); // the file holds keys: owner-only off Windows (S1.8)
+            StoreFile.RestrictFile(AppSettings.FilePath);
+            if (!settings.PersistenceDisabled)
+            {
+                try
+                {
+                    var key = dek ?? (keyRead.Kind == HistoryCrypto.KeyKind.Machine
+                        ? keyRead.Dek
+                        : keyRead.Kind == HistoryCrypto.KeyKind.Missing
+                            ? HistoryCrypto.LoadOrCreateKey(AppSettings.Dir)
+                            : null);
+                    if (key is not null)
+                        WriteEncrypted(AppSettings.FilePath, key, settings);
+                }
+                catch (Exception)
+                {
+                    // read-only or locked file during silent migration: keep loaded settings for this run
+                }
+            }
             return settings;
         }
         catch (JsonException)
@@ -154,8 +241,22 @@ public sealed class SettingsService(AppSettings settings)
         if (Settings.PersistenceDisabled) return; // a store this run could not read is never overwritten
         Directory.CreateDirectory(dir);
         StoreFile.RestrictDir(dir);
+        dek ??= HistoryCrypto.LoadOrCreateKey(dir);
+        if (dek is null)
+            throw new InvalidOperationException("profile key is locked or unreadable");
         // write beside the file and rename, so a crash mid-save cannot truncate settings.json
-        StoreFile.WriteAtomic(filePath, tmp => StoreFile.WriteRestrictedText(tmp, JsonSerializer.Serialize(Settings, AppJson.Options)));
+        WriteEncrypted(filePath, dek, Settings);
+    }
+
+    internal static void WriteEncryptedSettings(string path, byte[] key, AppSettings settings) =>
+        WriteEncrypted(path, key, settings);
+
+    static void WriteEncrypted(string path, byte[] key, AppSettings settings)
+    {
+        var plain = JsonSerializer.SerializeToUtf8Bytes(settings, AppJson.Options);
+        var encrypted = HistoryCrypto.Encrypt(key, plain);
+        StoreFile.WriteAtomic(path, tmp => StoreFile.WriteRestrictedBytes(tmp, encrypted));
+        StoreFile.RestrictFile(path);
     }
 
     /// <summary>Raised after a price write lands, so the cost label and the price flyout re-read it.</summary>

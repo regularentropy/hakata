@@ -19,6 +19,7 @@ namespace Hakata.ViewModels;
 public sealed partial class SettingsViewModel : Observable
 {
     readonly SettingsService settingsService;
+    internal SettingsService Service => settingsService;
 
     [ObservableProperty] private string? speechUrl;
     [ObservableProperty] private string? soundVoice;

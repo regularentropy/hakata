@@ -1,6 +1,11 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
+using Hakata.Infrastructure;
+using Hakata.Models;
 using Hakata.ViewModels;
 
 namespace Hakata.Views.Main;
@@ -8,10 +13,24 @@ namespace Hakata.Views.Main;
 public partial class MainHeader : UserControl
 {
     public event EventHandler? SettingsRequested;
+    public event EventHandler? ProfilesSettingsRequested;
 
     public MainHeader()
     {
         InitializeComponent();
+        RefreshProfileLabel();
+    }
+
+    public void RefreshProfileLabel()
+    {
+        try
+        {
+            ProfileLabel.Text = Profiles.ActiveNameForDir(Profiles.BaseDir, AppSettings.Dir);
+        }
+        catch
+        {
+            ProfileLabel.Text = Profiles.DefaultName;
+        }
     }
 
     void OnModelButtonClick(object? sender, RoutedEventArgs e)
@@ -24,6 +43,43 @@ public partial class MainHeader : UserControl
     {
         if (DataContext is TranslateViewModel vm && sender is Button { CommandParameter: string id })
             vm.PickModel(id);
+    }
+
+    void OnProfileButtonClick(object? sender, RoutedEventArgs e)
+    {
+        RefreshProfileLabel();
+        var baseDir = Profiles.BaseDir;
+        var entries = Profiles.List(baseDir);
+        var active = Profiles.ActiveName(baseDir, entries);
+        var currentDir = AppSettings.Dir;
+        var own = Program.Guard.CurrentDir;
+        var choices = entries.Select(entry => new ProfileMenuChoice(
+            entry.Name,
+            entry.Dir,
+            Profiles.SameDir(entry.Dir, currentDir),
+            InstanceGuard.IsHeld(entry.Dir) && !(own is not null && Profiles.SameDir(entry.Dir, own)),
+            Profiles.NameEquals(entry.Name, active))).ToList();
+        ProfileMenuList.ItemsSource = choices;
+    }
+
+    void OnProfilePicked(object? sender, RoutedEventArgs e)
+    {
+        ProfileButton.Flyout?.Hide();
+        if (sender is not Button { CommandParameter: ProfileMenuChoice choice }) return;
+        if (choice.IsCurrent) return;
+        if (choice.IsRunningElsewhere)
+        {
+            Program.RaiseInstance(choice.Dir);
+            return;
+        }
+        if (Application.Current is App app && !app.IsSwitching)
+            _ = SafeUi.Guard(() => app.SwitchProfileAsync(choice.Name));
+    }
+
+    void OnManageProfiles(object? sender, RoutedEventArgs e)
+    {
+        ProfileButton.Flyout?.Hide();
+        ProfilesSettingsRequested?.Invoke(this, EventArgs.Empty);
     }
 
     void OnSettings(object? sender, RoutedEventArgs e) => SettingsRequested?.Invoke(this, EventArgs.Empty);

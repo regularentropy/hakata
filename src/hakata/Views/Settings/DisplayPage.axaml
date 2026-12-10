@@ -8,7 +8,7 @@
   <Grid RowDefinitions="Auto,*">
     <c:SettingsPageHeader Grid.Row="0"
                           Title="Display"
-                          Subtitle="Theme, transliteration, alternatives, and history sidebar &amp; encryption."
+                          Subtitle="Theme, transliteration, alternatives, and history sidebar."
                           HelpExplanation="Theme: the ☀ button in the main window header. Transliteration adds a Latin-letter line under texts in Cyrillic, Arabic, CJK, kana, Hangul, Indic or Thai: it is one extra request per run after the translation lands, and Latin-to-Latin pairs are skipped."/>
 
     <ScrollViewer Grid.Row="1" Classes="page">
@@ -90,21 +90,6 @@
                          ShowDivider="True">
             <ToggleSwitch x:Name="SaveExtrasToggle" IsChecked="{Binding SaveExtras, Mode=TwoWay}"
                           ToolTip.Tip="Store alternative translations and word insights with each history entry, so restoring one shows them again without a new request"/>
-          </c:SettingsRow>
-
-          <c:SettingsRow Title="History encryption password"
-                         Description="Wrap the history key with a password so the folder can move across machines"
-                         ShowDivider="True">
-            <StackPanel Orientation="Horizontal" Spacing="8">
-              <Button x:Name="HistoryPasswordButton" Content="Protect history with a password"
-                      Click="OnHistoryPassword" Padding="10,4"
-                      ToolTip.Tip="Wrap the history key with a password: the folder can then be moved to another machine and unlocked there with it"
-                      AutomationProperties.Name="Set or remove the history password"/>
-              <Button x:Name="ChangePasswordButton" Content="Change password" Click="OnChangePassword"
-                      IsVisible="False" Padding="10,4"
-                      ToolTip.Tip="Re-wrap the history key with a new password — the stored translations are not re-encrypted"
-                      AutomationProperties.Name="Change the history password"/>
-            </StackPanel>
           </c:SettingsRow>
           </StackPanel>
         </c:SettingsSection>

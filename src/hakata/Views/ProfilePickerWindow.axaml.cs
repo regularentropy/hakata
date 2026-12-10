@@ -16,7 +16,24 @@ namespace Hakata.Views;
 public partial class ProfilePickerWindow : Window
 {
     /// <summary>One row: the profile plus whether another instance currently holds its dir.</summary>
-    public sealed record Row(string Name, string Dir, bool IsDefault, bool Running);
+    public sealed record Row(
+        string Name,
+        string Dir,
+        bool IsDefault,
+        bool Running,
+        bool IsLaunchDefault = false,
+        bool IsProtected = false)
+    {
+        public string Subtitle => (Running, IsDefault, IsProtected) switch
+        {
+            (true, _, true) => "Open in another window · Password protected",
+            (true, _, false) => "Open in another window",
+            (false, true, true) => "Built-in workspace · Password protected",
+            (false, true, false) => "Built-in workspace",
+            (false, false, true) => "Custom workspace · Password protected",
+            (false, false, false) => "Custom workspace",
+        };
+    }
 
     readonly IReadOnlyList<Row> rows;
     readonly bool manager;
@@ -32,20 +49,48 @@ public partial class ProfilePickerWindow : Window
         // "running" = another process holds the dir's guard; this process's own guard (the active
         // profile at a startup picker) does not count
         var current = Program.Guard.CurrentDir;
-        rows = profiles.Select(e => new Row(e.Name, e.Dir, e.IsDefault,
-            InstanceGuard.IsHeld(e.Dir) && !(current is not null && Profiles.SameDir(e.Dir, current)))).ToList();
+        rows = profiles.Select(e => new Row(
+            e.Name,
+            e.Dir,
+            e.IsDefault,
+            InstanceGuard.IsHeld(e.Dir) && !(current is not null && Profiles.SameDir(e.Dir, current)),
+            Profiles.NameEquals(e.Name, activeName),
+            IsPasswordProtected(e.Dir))).ToList();
         InitializeComponent();
-        Title = TitleText.Text = manager ? "Profiles" : "Choose profile";
+        Title = TitleText.Text = manager ? "Profile already open" : "Choose profile";
         // the "new instance" button only makes sense in manager mode, when another instance already
         // runs the active profile — at the startup picker nothing runs yet to run beside
         NewInstanceButton.IsVisible = manager;
         HintText.Text = manager
-            ? "running = open in another instance · Open raises that window or switches this launch to a free profile · Open in new instance runs it beside"
-            : "Open loads the selected profile here";
+            ? $"'{activeName}' is already open in another window. Focus it or open a different workspace."
+            : "Select a workspace to open for this session.";
         // rows are the entries themselves (name + directory + running flag); selection starts at the profile the launch resolves to
         List.ItemsSource = rows;
         var start = rows.ToList().FindIndex(r => Profiles.NameEquals(r.Name, activeName));
         List.SelectedIndex = start >= 0 ? start : 0;
+        UpdateActionButtons();
+    }
+
+    static bool IsPasswordProtected(string dir)
+    {
+        try { return HistoryCrypto.IsPasswordKeyFile(dir); }
+        catch { return false; }
+    }
+
+    void OnSelectionChanged(object? sender, SelectionChangedEventArgs e) => UpdateActionButtons();
+
+    void UpdateActionButtons()
+    {
+        if (List.SelectedItem is not Row row) return;
+        if (manager)
+        {
+            OpenButton.Content = row.Running ? "Focus window" : "Open here";
+            NewInstanceButton.IsEnabled = !row.Running;
+        }
+        else
+        {
+            OpenButton.Content = row.Running ? "Focus window" : "Open";
+        }
     }
 
     void OnOpen(object? sender, RoutedEventArgs e) => OpenSelected();

@@ -49,6 +49,7 @@ public class PropertyTests
         [typeof(ProviderRow.ExtraModelRow)] = () =>
             new ProviderRow.ExtraModelRow(new ProviderRow(NewProvidersOwner(), new ProviderConfig { Name = "propertytest" }), "extra-model"),
         [typeof(ModelChoice)] = () => new ModelChoice("model-id", "model label", false),
+        [typeof(ProfileMenuChoice)] = () => new ProfileMenuChoice("default", "dir", true, false, true),
         [typeof(ProfilesViewModel.ProfileRow)] = () => new ProfilesViewModel.ProfileRow("name", "dir", false, false, false, false),
         [typeof(SlotsViewModel.EffortChoice)] = () => new SlotsViewModel.EffortChoice("default"),
         [typeof(UpdateViewModel)] = () => new UpdateViewModel(new UpdateResponse("v0.0.0", "https://example.test", "notes"), new AppMetadata()),

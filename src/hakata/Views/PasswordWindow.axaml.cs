@@ -6,24 +6,35 @@ using Hakata.Infrastructure;
 
 namespace Hakata.Views;
 
-/// <summary>The history-password dialog. Unlock mode has one field and a wrong password keeps the
+/// <summary>The profile-password dialog. Unlock mode has one field and a wrong password keeps the
 /// dialog open with an error; set mode needs the password twice and confirms only when they match.</summary>
 public partial class PasswordWindow : Window
 {
+    public sealed record ProfileUnlockResult(byte[]? Dek, bool SwitchProfile, bool ResetProfile = false);
+
     readonly bool setMode;
     readonly Func<string, bool>? tryUnlock;
+    readonly string? profileName;
     internal readonly TaskCompletionSource<string?> completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    bool switchRequested;
+    bool resetRequested;
 
-    PasswordWindow(bool setMode, Func<string, bool>? tryUnlock)
+    PasswordWindow(bool setMode, Func<string, bool>? tryUnlock, string? profileName = null, bool allowSwitchProfile = false, bool allowResetProfile = false)
     {
         this.setMode = setMode;
         this.tryUnlock = tryUnlock;
+        this.profileName = profileName;
         InitializeComponent();
         ConfirmBox.IsVisible = setMode;
-        TitleText.Text = setMode ? "Set a history password" : "Unlock history";
+        SwitchProfileButton.IsVisible = !setMode && allowSwitchProfile;
+        ResetProfileButton.IsVisible = !setMode && allowResetProfile;
+        Title = setMode ? "Set profile password" : "Unlock profile";
+        TitleText.Text = setMode
+            ? "Set a profile password"
+            : string.IsNullOrWhiteSpace(profileName) ? "Unlock profile" : $"Unlock '{profileName}'";
         HintText.Text = setMode
-            ? "The password wraps the history key — the stored translations are not re-encrypted, and the folder can be moved to another machine and unlocked there. Forgetting the password means losing the history."
-            : "This history is password-protected. Enter the password to open it.";
+            ? "The password protects this profile's settings, API keys, and history so the folder can move across machines. Forgetting the password means losing access to the encrypted data."
+            : "This profile is password-protected. Enter the password to open it.";
         OkButton.Content = setMode ? "Set password" : "Unlock";
         PasswordBox.TextChanged += (_, _) => Validate();
         ConfirmBox.TextChanged += (_, _) => Validate();
@@ -61,11 +72,34 @@ public partial class PasswordWindow : Window
         }
         if (tryUnlock is not null && !tryUnlock(password))
         {
-            ErrorText.Text = "Wrong password";
+            ErrorText.Text = HistoryCrypto.IsUnlockLockedOut
+                ? "Too many failed attempts — restart the app to try again"
+                : "Wrong password";
             ErrorText.IsVisible = true;
             return;
         }
         completion.TrySetResult(password);
+        Close();
+    }
+
+    void OnSwitchProfile(object? sender, RoutedEventArgs e)
+    {
+        switchRequested = true;
+        completion.TrySetResult(null);
+        Close();
+    }
+
+    async void OnResetProfile(object? sender, RoutedEventArgs e)
+    {
+        var label = string.IsNullOrWhiteSpace(profileName) ? "this profile" : $"'{profileName}'";
+        var confirmed = await ConfirmWindow.AskAsync(
+            this,
+            $"Reset {label}?",
+            "This will permanently delete all settings, API keys, and encrypted translation history in this profile so you can start fresh. This cannot be undone.",
+            "Reset profile");
+        if (!confirmed) return;
+        resetRequested = true;
+        completion.TrySetResult(null);
         Close();
     }
 
@@ -76,6 +110,30 @@ public partial class PasswordWindow : Window
     {
         var window = new PasswordWindow(setMode: false, tryUnlock);
         return ModalUi.ShowModal(window, window.completion, owner);
+    }
+
+    /// <summary>Profile-level unlock: unwraps the profile DEK before settings and history load, and
+    /// optionally lets the user switch to another profile if they forgot the password.</summary>
+    public static async Task<ProfileUnlockResult> PromptProfileUnlockAsync(
+        Window? owner, string profileDir, string profileName, bool allowSwitchProfile, bool allowResetProfile = false)
+    {
+        byte[]? dek = null;
+        var keyPath = HistoryCrypto.KeyPath(profileDir);
+        var window = new PasswordWindow(setMode: false, pw =>
+        {
+            try
+            {
+                var header = StoreFile.ReadAllTextCapped(keyPath, StoreFile.MaxStoreBytes);
+                dek = HistoryCrypto.UnwrapPassword(header, pw);
+                return dek is not null;
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }, profileName, allowSwitchProfile, allowResetProfile);
+        await ModalUi.ShowModal(window, window.completion, owner);
+        return new ProfileUnlockResult(dek, window.switchRequested, window.resetRequested);
     }
 
     /// <summary>Set mode: returns the new password, or null when cancelled.</summary>

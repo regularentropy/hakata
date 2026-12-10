@@ -169,6 +169,8 @@ internal static class HistoryCrypto
     const int MaxUnlockAttempts = 10;
     static int failedUnlockAttempts;
 
+    internal static bool IsUnlockLockedOut => Volatile.Read(ref failedUnlockAttempts) >= MaxUnlockAttempts;
+
     /// <summary>pwd:v1:salt:iterations:nonce:tag:wrapped — PBKDF2-SHA256 derives the KEK, AES-GCM wraps the DEK.</summary>
     public static string WrapPassword(byte[] dek, string password)
     {
