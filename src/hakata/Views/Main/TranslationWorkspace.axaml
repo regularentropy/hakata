@@ -1,0 +1,207 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:c="using:Hakata.Controls"
+             xmlns:models="using:Hakata.Models"
+             xmlns:vm="using:Hakata.ViewModels"
+             x:Class="Hakata.Views.Main.TranslationWorkspace"
+             x:DataType="vm:TranslateViewModel"
+             x:CompileBindings="True">
+  <Grid ColumnDefinitions="*,12,*" Background="{DynamicResource WorkBg}">
+    <!-- Source pane -->
+    <Border Grid.Column="0" MinWidth="170" Classes="paneCard" Margin="12,10,0,12">
+      <Grid RowDefinitions="Auto,*">
+        <Border Classes="paneHead">
+          <Grid ColumnDefinitions="Auto,*">
+            <TextBlock Classes="paneTitle" Text="Source" VerticalAlignment="Center"
+                       ToolTip.Tip="Type here to translate. Ctrl+K puts the caret in the source box from anywhere"/>
+            <WrapPanel Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center">
+              <c:IconButton x:Name="PasteButton" Icon="ContentPaste" Classes="paneAction"
+                            Click="OnPaste" ToolTip.Tip="Paste from clipboard (Ctrl+Shift+V)"
+                            AutomationProperties.Name="Paste from the clipboard"/>
+              <c:IconButton x:Name="MicButton" Icon="{Binding Dictation.MicIcon}" Classes="paneAction"
+                            Command="{Binding Dictation.ToggleMicCommand}" IsEnabled="{Binding Dictation.MicEnabled}"
+                            ToolTip.Tip="{Binding Dictation.MicTip}"
+                            AutomationProperties.Name="Dictate the source text with the microphone"/>
+              <c:IconButton x:Name="ClearInputButton" Icon="Eraser" Classes="paneAction"
+                            Command="{Binding ClearInputCommand}"
+                            ToolTip.Tip="Empty the source and its translation"
+                            AutomationProperties.Name="Clear the source and the translation"/>
+            </WrapPanel>
+          </Grid>
+        </Border>
+        <ScrollViewer x:Name="InputScroll" Grid.Row="1" HorizontalScrollBarVisibility="Disabled"
+                      PointerPressed="OnInputAreaClick">
+          <Grid Margin="14,12,14,14" RowDefinitions="Auto,Auto">
+            <Grid>
+              <TextBox x:Name="InputBox" Classes="bare body" AcceptsReturn="True" TextWrapping="Wrap"
+                       Background="Transparent"
+                       Text="{Binding InputText, Mode=TwoWay}" VerticalContentAlignment="Top"
+                       AutomationProperties.Name="Text to translate"/>
+              <TextBlock x:Name="InputHint" IsVisible="{Binding InputHintVisible}" IsHitTestVisible="False"
+                         Margin="0,1" Classes="body" Foreground="{DynamicResource TextFaint}" VerticalAlignment="Top"
+                         Text="Start typing or paste text…"/>
+            </Grid>
+            <TextBlock x:Name="InputTranslit" Grid.Row="1" Classes="hint" FontStyle="Italic" Margin="0,6,0,0"
+                       Text="{Binding TranslitSource}" IsVisible="{Binding HasTranslitSource}"
+                       ToolTip.Tip="The source text in Latin letters"
+                       AutomationProperties.Name="Source transliteration"/>
+          </Grid>
+        </ScrollViewer>
+      </Grid>
+    </Border>
+
+    <GridSplitter Grid.Column="1" ResizeDirection="Columns" Classes="paneSplitter"
+                  ToolTip.Tip="Drag to resize the panes"/>
+
+    <!-- Translation pane -->
+    <Border Grid.Column="2" MinWidth="170" Classes="paneCard" Margin="0,10,12,12">
+      <Grid RowDefinitions="Auto,Auto,*">
+        <Border Classes="paneHead">
+          <Grid ColumnDefinitions="Auto,*">
+            <TextBlock Classes="paneTitle" Text="Translation" VerticalAlignment="Center"
+                       ToolTip.Tip="What the provider returned for the source text"/>
+            <WrapPanel Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center">
+              <c:IconButton x:Name="CopyButton" Icon="ContentCopy" Classes="paneAction"
+                            Click="OnCopy" IsEnabled="{Binding HasOutput}"
+                            ToolTip.Tip="Copy the translation to the clipboard (Ctrl+C on a selection)"
+                            AutomationProperties.Name="Copy the translation"/>
+              <c:IconButton x:Name="FavoriteOutputButton" Icon="{Binding History.FavoriteIcon}"
+                            Classes="paneAction" Command="{Binding History.ToggleFavoriteCommand}"
+                            IsEnabled="{Binding History.CanAct}" ToolTip.Tip="{Binding History.FavoriteText}"
+                            AutomationProperties.Name="Favorite this translation"/>
+              <c:IconButton x:Name="SpeakButton" Icon="{Binding Speak.SoundIcon}" Classes="paneAction"
+                            Command="{Binding Speak.ToggleCommand}" IsEnabled="{Binding CanSpeak}"
+                            ToolTip.Tip="{Binding Speak.SoundTip}"
+                            AutomationProperties.Name="Read the translation aloud"
+                            AutomationProperties.HelpText="Ctrl+click renders the translation again instead of replaying the cached clip"/>
+              <c:IconButton x:Name="ExportSoundButton" Icon="Download" Classes="paneAction"
+                            Click="OnExportSound" IsEnabled="{Binding ExtrasEnabled}"
+                            ToolTip.Tip="Save the spoken translation as an audio file"
+                            AutomationProperties.Name="Export the spoken translation as an audio file"/>
+              <c:IconButton x:Name="AlternativesButton" Icon="CompareHorizontal" Classes="paneAction"
+                            Command="{Binding AlternativesCommand}" IsEnabled="{Binding ExtrasEnabled}"
+                            ToolTip.Tip="Ask for 3 alternative renderings"
+                            AutomationProperties.Name="Alternative translations"/>
+              <c:IconButton x:Name="InsightsButton" Icon="Spellcheck" Classes="paneAction"
+                            Command="{Binding InsightsCommand}" IsEnabled="{Binding ExtrasEnabled}"
+                            ToolTip.Tip="Nuance variants for individual words"
+                            AutomationProperties.Name="Word insights"/>
+            </WrapPanel>
+          </Grid>
+        </Border>
+        <Border x:Name="StaleBanner" Grid.Row="1" IsVisible="{Binding IsStale}"
+                Background="{DynamicResource ChipBg}" BorderBrush="{DynamicResource LineSoft}"
+                BorderThickness="0,0,0,1" Padding="14,6">
+          <Grid ColumnDefinitions="*,Auto" IsVisible="{Binding NotBusy}">
+            <TextBlock Classes="field" Text="Outdated — source or options changed" VerticalAlignment="Center"
+                       Foreground="{DynamicResource Warn}"/>
+            <Button Grid.Column="1" Content="Update" Command="{Binding TranslateCommand}"
+                    IsEnabled="{Binding HasProvider}" Padding="10,2" FontSize="11" MinHeight="0"
+                    ToolTip.Tip="Translate again (Ctrl+Enter)"/>
+          </Grid>
+        </Border>
+        <ScrollViewer x:Name="OutputScroll" Grid.Row="2">
+          <StackPanel Classes.stale="{Binding IsStale}" Margin="14,12,14,14" Spacing="12">
+            <Grid>
+              <TextBox x:Name="OutputBox" Classes="bare body" Text="{Binding OutputText, Mode=OneWay}" AcceptsReturn="True"
+                       TextWrapping="Wrap" IsReadOnly="True"
+                       Background="Transparent"
+                       VerticalContentAlignment="Top"
+                       AutomationProperties.Name="Translation result"/>
+              <TextBlock x:Name="OutputHint" IsVisible="{Binding OutputHintVisible}" IsHitTestVisible="False"
+                         Margin="0,1" Classes="body" Foreground="{DynamicResource TextFaint}" VerticalAlignment="Top"
+                         Text="The translation appears here"/>
+            </Grid>
+
+            <TextBlock x:Name="OutputTranslit" Classes="hint" FontStyle="Italic"
+                       Text="{Binding TranslitTarget}" IsVisible="{Binding HasTranslitTarget}"
+                       ToolTip.Tip="The translation in Latin letters"
+                       AutomationProperties.Name="Translation transliteration"/>
+
+            <Border x:Name="AlternativesPanel" Classes="card" Padding="12,10" IsVisible="{Binding AlternativesVisible}">
+              <StackPanel Spacing="8">
+                <Grid ColumnDefinitions="*,Auto">
+                  <TextBlock Text="Alternative translations" Classes="title"/>
+                  <c:IconButton Grid.Column="1" Icon="Close" Classes="quiet" Padding="5,1" VerticalAlignment="Top"
+                                Command="{Binding CloseAlternativesCommand}"
+                                ToolTip.Tip="Close and do not keep these in history"
+                                AutomationProperties.Name="Close alternative translations"/>
+                </Grid>
+                <TextBlock x:Name="AlternativesDescription" Text="{Binding AlternativesDescription}"
+                           Classes="small muted" TextWrapping="Wrap"
+                           Classes.error="{Binding AlternativesFailed}"/>
+                <ItemsControl x:Name="AlternativesList" ItemsSource="{Binding Alternatives}">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="models:Alternative">
+                      <Border Background="{DynamicResource ChipBg}" CornerRadius="6" Padding="10,8" Margin="0,2">
+                        <Grid ColumnDefinitions="*,Auto">
+                          <StackPanel Spacing="2">
+                            <TextBlock Text="{Binding Text}" Classes="title" TextWrapping="Wrap"/>
+                            <TextBlock Text="{Binding Explanation}" Classes="small" TextWrapping="Wrap"
+                                       Foreground="{DynamicResource TextMuted}" IsVisible="{Binding HasExplanation}"/>
+                          </StackPanel>
+                          <c:IconButton Grid.Column="1" Icon="ContentCopy" Padding="7,3" Margin="8,0,0,0"
+                                        VerticalAlignment="Top" Click="OnCopyAlternative"
+                                        ToolTip.Tip="Copy this alternative to the clipboard"
+                                        AutomationProperties.Name="Copy this alternative"/>
+                        </Grid>
+                      </Border>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </StackPanel>
+            </Border>
+
+            <Border x:Name="InsightsPanel" Classes="card" Padding="12,10" IsVisible="{Binding InsightsVisible}">
+              <StackPanel Spacing="8">
+                <Grid ColumnDefinitions="*,Auto">
+                  <TextBlock Text="Word insights" Classes="title"/>
+                  <c:IconButton Grid.Column="1" Icon="Close" Classes="quiet" Padding="5,1" VerticalAlignment="Top"
+                                Command="{Binding CloseInsightsCommand}"
+                                ToolTip.Tip="Close and do not keep these in history"
+                                AutomationProperties.Name="Close word insights"/>
+                </Grid>
+                <TextBlock x:Name="InsightsDescription" Text="{Binding InsightsDescription}"
+                           Classes="small muted" TextWrapping="Wrap"
+                           Classes.error="{Binding InsightsFailed}"
+                           IsVisible="{Binding InsightsDescription, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
+                <ItemsControl x:Name="InsightsList" ItemsSource="{Binding Insights}">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="models:WordInsight">
+                      <StackPanel Spacing="4" Margin="0,3">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                          <TextBlock Text="{Binding Word}" Classes="title"/>
+                          <TextBlock Classes="field" Text="{Binding Kind}" VerticalAlignment="Center"/>
+                        </StackPanel>
+                        <ItemsControl ItemsSource="{Binding Alternatives}">
+                          <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="models:Alternative">
+                              <Border Background="{DynamicResource ChipBg}" CornerRadius="6" Padding="8,6" Margin="0,2">
+                                <Grid ColumnDefinitions="*,Auto">
+                                  <StackPanel Spacing="2">
+                                    <TextBlock Classes="small" FontWeight="SemiBold" TextWrapping="Wrap"
+                                               Text="{Binding Text}" Foreground="{DynamicResource TextMain}"/>
+                                    <TextBlock Classes="field" TextWrapping="Wrap"
+                                               Text="{Binding Explanation}" IsVisible="{Binding HasExplanation}"/>
+                                  </StackPanel>
+                                  <c:IconButton Grid.Column="1" Icon="ContentCopy" Padding="6,2" Margin="6,0,0,0"
+                                                VerticalAlignment="Top" Click="OnCopyAlternative"
+                                                ToolTip.Tip="Copy this variant to the clipboard"
+                                                AutomationProperties.Name="Copy this variant"/>
+                                </Grid>
+                              </Border>
+                            </DataTemplate>
+                          </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                      </StackPanel>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </StackPanel>
+            </Border>
+          </StackPanel>
+        </ScrollViewer>
+      </Grid>
+    </Border>
+  </Grid>
+</UserControl>

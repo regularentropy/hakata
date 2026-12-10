@@ -194,6 +194,47 @@
         <Style Selector="RadioButton.pill:checked /template/ ContentPresenter">
             <Setter Property="TextBlock.Foreground" Value="{DynamicResource AccentText}"/>
         </Style>
+        <!-- segmented control option inside a WorkBg track: borderless until selected -->
+        <Style Selector="RadioButton.seg">
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextMuted}"/>
+            <Setter Property="Padding" Value="7,2"/>
+            <Setter Property="CornerRadius" Value="4"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Template">
+                <ControlTemplate>
+                    <Border Name="Seg" Background="Transparent"
+                            CornerRadius="{TemplateBinding CornerRadius}"
+                            Padding="{TemplateBinding Padding}">
+                        <ContentPresenter Name="PART_ContentPresenter" Content="{TemplateBinding Content}"
+                                          ContentTemplate="{TemplateBinding ContentTemplate}"
+                                          VerticalAlignment="Center" HorizontalAlignment="Center"/>
+                    </Border>
+                </ControlTemplate>
+            </Setter>
+        </Style>
+        <Style Selector="RadioButton.seg:pointerover /template/ Border#Seg">
+            <Setter Property="Background" Value="{DynamicResource LineSoft}"/>
+        </Style>
+        <Style Selector="RadioButton.seg:pressed /template/ Border#Seg">
+            <Setter Property="Background" Value="{DynamicResource LineSoft}"/>
+        </Style>
+        <Style Selector="RadioButton.seg:checked">
+            <Setter Property="Foreground" Value="{DynamicResource AccentText}"/>
+        </Style>
+        <Style Selector="RadioButton.seg:checked /template/ Border#Seg">
+            <Setter Property="Background" Value="{DynamicResource Accent}"/>
+        </Style>
+        <Style Selector="RadioButton.seg:checked:pointerover /template/ Border#Seg">
+            <Setter Property="Background" Value="{DynamicResource Accent}"/>
+        </Style>
+        <Style Selector="RadioButton.seg:checked:pressed /template/ Border#Seg">
+            <Setter Property="Background" Value="{DynamicResource Accent}"/>
+        </Style>
+        <Style Selector="RadioButton.seg:checked /template/ ContentPresenter">
+            <Setter Property="TextBlock.Foreground" Value="{DynamicResource AccentText}"/>
+        </Style>
         <!-- the settings dialog's section rail is a TabControl, not a stack of buttons: it keeps the
              keyboard and selection behaviour of a tab strip with the look of a nav list -->
         <!-- a button that sets its own accent brushes loses the theme's disabled look, so dim it here -->
@@ -650,21 +691,25 @@
         <Style Selector="c|IconButton.footerAction">
             <Setter Property="Padding" Value="8,3"/>
         </Style>
-        <!-- icon buttons that sit inside an option row: the same weight as the pane toolbar, so no
-             single button reads bigger than its neighbours. Pairs with fieldRow for the 32px height. -->
+        <!-- icon buttons that sit inside an option row: compact height to match the More options deck. -->
         <Style Selector="c|IconButton.optAction">
-            <Setter Property="IconSize" Value="15"/>
-            <Setter Property="Padding" Value="6,3"/>
+            <Setter Property="IconSize" Value="14"/>
+            <Setter Property="Padding" Value="5,2"/>
+            <Setter Property="MinHeight" Value="26"/>
         </Style>
         <!-- as tall as a field row (the app's 32px standard) -->
         <Style Selector="c|IconButton.fieldRow">
             <Setter Property="MinHeight" Value="32"/>
         </Style>
-        <!-- one option group row in the More options panel -->
+        <!-- one inline option group in the More options panel -->
         <Style Selector="StackPanel.optGroup">
             <Setter Property="Orientation" Value="Horizontal"/>
-            <Setter Property="Spacing" Value="4"/>
-            <Setter Property="Margin" Value="0,0,14,4"/>
+            <Setter Property="Spacing" Value="5"/>
+        </Style>
+        <Style Selector="Border#OptionsPanel ComboBox">
+            <Setter Property="MinHeight" Value="26"/>
+            <Setter Property="Padding" Value="8,2"/>
+            <Setter Property="FontSize" Value="12"/>
         </Style>
         <!-- the two price fields in the footer flyout: identical twins, one style -->
         <Style Selector="NumericUpDown.price">

@@ -349,7 +349,8 @@ public class UiTests : SelfTestBase
         window.Show();
         Pump(10);
 
-        var copyButton = window.FindControl<IconButton>("CopyButton");
+        var copyButton = window.FindControl<Hakata.Views.Main.TranslationWorkspace>("WorkspaceView")?
+            .FindControl<IconButton>("CopyButton");
         Assert.NotNull(copyButton);
         Assert.False(copyButton!.IsEnabled);
 
@@ -396,7 +397,8 @@ public class UiTests : SelfTestBase
         window.Show();
         Pump(10);
 
-        var saveBtn = window.FindControl<IconButton>("SavePresetButton");
+        var saveBtn = window.FindControl<Hakata.Views.Main.TranslationOptionsBar>("OptionsBarView")?
+            .FindControl<IconButton>("SavePresetButton");
         Assert.NotNull(saveBtn);
         Assert.NotNull(saveBtn!.Flyout);
         saveBtn.Flyout!.ShowAt(saveBtn);

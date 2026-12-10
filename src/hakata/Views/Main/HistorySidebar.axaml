@@ -1,0 +1,121 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:c="using:Hakata.Controls"
+             xmlns:models="using:Hakata.Models"
+             xmlns:vm="using:Hakata.ViewModels"
+             x:Class="Hakata.Views.Main.HistorySidebar"
+             x:DataType="vm:TranslateViewModel"
+             x:CompileBindings="True">
+  <Border Background="{DynamicResource PanelBg}"
+          BorderBrush="{DynamicResource Line}" BorderThickness="0,0,1,0">
+    <Grid RowDefinitions="Auto,Auto,Auto,*,Auto" Margin="10,10,10,8">
+
+      <Grid Grid.Row="0" ColumnDefinitions="*,Auto">
+        <TextBlock Text="History" Classes="title"
+                   VerticalAlignment="Center" Foreground="{DynamicResource TextMuted}"/>
+        <c:IconButton Grid.Column="1" Icon="Close" Classes="quiet" Padding="5,2"
+                      Command="{Binding Chrome.ToggleSidebarCommand}"
+                      ToolTip.Tip="Hide sidebar" AutomationProperties.Name="Hide sidebar"/>
+      </Grid>
+
+      <!-- segmented filter bar -->
+      <Border Grid.Row="1" Background="{DynamicResource WorkBg}" CornerRadius="7" Padding="2" Margin="0,8,0,8">
+        <Grid ColumnDefinitions="*,*" ColumnSpacing="2">
+          <ToggleButton x:Name="AllTab" Content="History" HorizontalAlignment="Stretch"
+                        HorizontalContentAlignment="Center" Padding="6,4" CornerRadius="5" BorderThickness="0"
+                        IsChecked="{Binding History.IsAllFilter, Mode=OneWay}"
+                        Command="{Binding History.ShowAllCommand}"/>
+          <ToggleButton x:Name="FavTab" Grid.Column="1" Content="Favorites" HorizontalAlignment="Stretch"
+                        HorizontalContentAlignment="Center" Padding="6,4" CornerRadius="5" BorderThickness="0"
+                        IsChecked="{Binding History.IsFavoritesFilter, Mode=OneWay}"
+                        Command="{Binding History.ShowFavoritesCommand}"/>
+        </Grid>
+      </Border>
+
+      <TextBox x:Name="HistorySearch" Grid.Row="2" Text="{Binding History.SearchText, Mode=TwoWay}"
+               PlaceholderText="Search history" Margin="0,0,0,6"
+               AutomationProperties.Name="Search history">
+        <TextBox.InnerRightContent>
+          <c:IconButton x:Name="ClearHistorySearchButton" Icon="Close" IconSize="14" Padding="4,0" MinHeight="0"
+                        Classes="quiet" IsVisible="{Binding History.HasSearchText}"
+                        Command="{Binding History.ClearSearchCommand}"
+                        ToolTip.Tip="Clear search" AutomationProperties.Name="Clear history search"/>
+        </TextBox.InnerRightContent>
+      </TextBox>
+
+      <Grid Grid.Row="3">
+        <ListBox x:Name="HistoryList" ItemsSource="{Binding History.Entries}" SelectionMode="Multiple"
+                 SelectionChanged="OnHistorySelectionChanged"
+                 SelectedItem="{Binding History.SelectedEntry, Mode=TwoWay}">
+          <ListBox.ContextMenu>
+            <ContextMenu>
+              <MenuItem Header="{Binding History.FavoriteText}" Command="{Binding History.ToggleFavoriteCommand}"/>
+              <MenuItem Header="{Binding History.DeleteButtonText}" Command="{Binding History.DeleteSelectedCommand}"
+                        ToolTip.Tip="{Binding History.DeleteTip}" Classes.armed="{Binding History.DeleteArmed}"
+                        StaysOpenOnClick="True"/>
+            </ContextMenu>
+          </ListBox.ContextMenu>
+          <ListBox.ItemTemplate>
+            <DataTemplate x:DataType="models:HistoryEntry">
+              <Grid RowDefinitions="Auto,Auto">
+                <TextBlock Text="{Binding Preview}" Classes="small" TextWrapping="NoWrap"
+                           TextTrimming="CharacterEllipsis" Foreground="{DynamicResource TextMain}"/>
+                <Grid Grid.Row="1" ColumnDefinitions="*,Auto,Auto" Margin="0,2,0,0">
+                  <TextBlock Classes="field" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
+                             VerticalAlignment="Center" ToolTip.Tip="{Binding Ago}">
+                    <Run Text="{Binding Target}"/><Run Text=" · "/><Run Text="{Binding AgoShort}"/>
+                  </TextBlock>
+                  <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4"
+                              VerticalAlignment="Center" IsVisible="{Binding HasCost}">
+                    <TextBlock Classes="field" Text="·"/>
+                    <TextBlock Classes="field" Text="{Binding CostShort}"/>
+                  </StackPanel>
+                  <c:IconButton Grid.Column="2" Icon="StarOutline" Padding="4,0" MinHeight="0"
+                                VerticalAlignment="Center" Classes="rowAction quiet" IsVisible="{Binding !Favorite}"
+                                Command="{ReflectionBinding $parent[ListBox].DataContext.History.ToggleFavoriteForCommand}"
+                                CommandParameter="{Binding}" ToolTip.Tip="Add to favorites"
+                                AutomationProperties.Name="Add entry to favorites"/>
+                  <c:IconButton Grid.Column="2" Icon="Star" Padding="4,0" MinHeight="0"
+                                VerticalAlignment="Center" Classes="quiet starred" IsVisible="{Binding Favorite}"
+                                Command="{ReflectionBinding $parent[ListBox].DataContext.History.ToggleFavoriteForCommand}"
+                                CommandParameter="{Binding}" ToolTip.Tip="Remove from favorites"
+                                AutomationProperties.Name="Remove entry from favorites"/>
+                </Grid>
+              </Grid>
+            </DataTemplate>
+          </ListBox.ItemTemplate>
+        </ListBox>
+        <TextBlock x:Name="HistoryEmpty" Classes="small" IsVisible="{Binding History.IsEmpty}" Margin="6,16"
+                   TextWrapping="Wrap" TextAlignment="Center" Foreground="{DynamicResource TextFaint}"
+                   Text="{Binding History.EmptyText}"/>
+      </Grid>
+
+      <StackPanel Grid.Row="4" Spacing="6" Margin="0,6,0,0">
+        <Border Height="1" Background="{DynamicResource LineSoft}"/>
+        <TextBlock x:Name="SelectionCountLabel" Classes="field" Text="{Binding History.SelectionLabel}"
+                   IsVisible="{Binding History.HasSelection}" HorizontalAlignment="Center"/>
+        <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Center">
+          <c:IconButton x:Name="FavoriteButton" Icon="{Binding History.FavoriteIcon}"
+                        Label="{Binding History.FavoriteText}"
+                        IsEnabled="{Binding History.CanAct}"
+                        Command="{Binding History.ToggleFavoriteCommand}"
+                        ToolTip.Tip="Star the selected or the shown translation"
+                        AutomationProperties.Name="Favorite the selected translation"/>
+          <c:IconButton x:Name="DeleteSelectedButton" Icon="Delete" Label="{Binding History.DeleteRailText}"
+                        Command="{Binding History.DeleteSelectedCommand}" ToolTip.Tip="{Binding History.DeleteTip}"
+                        Classes.armed="{Binding History.DeleteArmed}"
+                        IsVisible="{Binding History.HasSelection}"
+                        AutomationProperties.Name="Delete selected history entries"/>
+          <c:IconButton x:Name="ClearHistoryButton" Icon="Delete" Label="{Binding History.ClearButtonText}"
+                        Command="{Binding History.ClearCommand}" ToolTip.Tip="{Binding History.ClearTip}"
+                        Classes.armed="{Binding History.ClearArmed}"
+                        IsVisible="{Binding !History.HasSelection}"
+                        AutomationProperties.Name="Clear history"/>
+        </StackPanel>
+        <TextBlock x:Name="SpendLabel" Classes="field" Text="{Binding History.SpendLabel}" IsVisible="{Binding History.HasSpend}"
+                   HorizontalAlignment="Center"
+                   ToolTip.Tip="Estimated cost of every translation kept in history"/>
+      </StackPanel>
+    </Grid>
+  </Border>
+</UserControl>

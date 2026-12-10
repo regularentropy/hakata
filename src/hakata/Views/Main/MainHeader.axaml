@@ -1,0 +1,107 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:c="using:Hakata.Controls"
+             xmlns:mi="using:Material.Icons.Avalonia"
+             xmlns:vm="using:Hakata.ViewModels"
+             x:Class="Hakata.Views.Main.MainHeader"
+             x:DataType="vm:TranslateViewModel"
+             x:CompileBindings="True">
+  <Border Background="{DynamicResource PanelBg}" BorderBrush="{DynamicResource Line}"
+          BorderThickness="0,0,0,1" Padding="14,6">
+    <Grid ColumnDefinitions="Auto,*,Auto">
+      <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+        <c:IconButton x:Name="SidebarToggle" Icon="Menu" IconSize="16" Padding="6,3"
+                      Command="{Binding Chrome.ToggleSidebarCommand}" ToolTip.Tip="Toggle sidebar (history)"
+                      AutomationProperties.Name="Toggle history sidebar"/>
+        <Image Source="/Assets/app.png" Width="18" Height="18" Stretch="Uniform"
+               VerticalAlignment="Center" RenderOptions.BitmapInterpolationMode="HighQuality"
+               IsHitTestVisible="False"/>
+        <TextBlock Text="Translate" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center"/>
+      </StackPanel>
+
+      <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+        <Button x:Name="ModelButton" Classes="providerLabel"
+                Classes.unconfigured="{Binding !HasProvider}"
+                Click="OnModelButtonClick" VerticalAlignment="Center" Margin="0,0,4,0"
+                Padding="8,3"
+                AutomationProperties.Name="Switch the model the current quality tier sends"
+                ToolTip.Tip="Switch the model the current quality tier sends. Provider and model pickers are in Settings.">
+          <StackPanel Orientation="Horizontal" Spacing="5">
+            <mi:MaterialIcon Kind="CreationOutline" IconSize="13" VerticalAlignment="Center"/>
+            <TextBlock Text="{Binding ModelName}" TextTrimming="CharacterEllipsis" MaxWidth="220" VerticalAlignment="Center"/>
+            <mi:MaterialIcon Kind="ChevronDown" IconSize="13" VerticalAlignment="Center"/>
+          </StackPanel>
+          <Button.Flyout>
+            <Flyout Placement="Bottom" VerticalOffset="5">
+              <StackPanel Width="300" Spacing="2">
+                <TextBlock Classes="title" Text="{Binding ModelMenu.ModelMenuTitle}" Margin="8,4,8,2"/>
+                <TextBlock Classes="hint" Text="{Binding ModelMenu.ModelMenuStatus}" IsVisible="{Binding ModelMenu.HasModelMenuStatus}"
+                           TextWrapping="Wrap" Margin="8,0,8,2"/>
+                <ScrollViewer MaxHeight="320" HorizontalScrollBarVisibility="Disabled">
+                  <ItemsControl ItemsSource="{Binding ModelMenu.ModelChoices}">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="vm:ModelChoice">
+                        <Button Classes="menuRow" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+                                Click="OnModelPicked" CommandParameter="{Binding Id}">
+                          <StackPanel Orientation="Horizontal" Spacing="6">
+                            <mi:MaterialIcon Kind="Check" IconSize="13" IsVisible="{Binding IsCurrent}"
+                                             VerticalAlignment="Center" Foreground="{DynamicResource Accent}"/>
+                            <TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis"/>
+                          </StackPanel>
+                        </Button>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </ScrollViewer>
+                <Button Classes="menuRow" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+                        Click="OnSettings" Content="Provider &amp; models in Settings…"/>
+              </StackPanel>
+            </Flyout>
+          </Button.Flyout>
+        </Button>
+
+        <c:IconButton x:Name="ShortcutsButton" Icon="KeyboardOutline" IconSize="16" Padding="6,3"
+                      ToolTip.Tip="Keyboard shortcuts" AutomationProperties.Name="Keyboard shortcuts">
+          <c:IconButton.Flyout>
+            <Flyout Placement="Bottom" VerticalOffset="5">
+              <StackPanel Width="290" Spacing="6">
+                <TextBlock Classes="title" Text="Keyboard shortcuts"/>
+                <Grid ColumnDefinitions="115,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto" RowSpacing="4">
+                  <TextBlock Grid.Row="0" Grid.Column="0" Classes="field" FontWeight="SemiBold" Text="Ctrl+Enter"/>
+                  <TextBlock Grid.Row="0" Grid.Column="1" Classes="small" Text="Translate"/>
+                  <TextBlock Grid.Row="1" Grid.Column="0" Classes="field" FontWeight="SemiBold" Text="Ctrl+K"/>
+                  <TextBlock Grid.Row="1" Grid.Column="1" Classes="small" Text="Focus source box"/>
+                  <TextBlock Grid.Row="2" Grid.Column="0" Classes="field" FontWeight="SemiBold" Text="Ctrl+N"/>
+                  <TextBlock Grid.Row="2" Grid.Column="1" Classes="small" Text="New translation"/>
+                  <TextBlock Grid.Row="3" Grid.Column="0" Classes="field" FontWeight="SemiBold" Text="Ctrl+Shift+V"/>
+                  <TextBlock Grid.Row="3" Grid.Column="1" Classes="small" Text="Paste into source"/>
+                  <TextBlock Grid.Row="4" Grid.Column="0" Classes="field" FontWeight="SemiBold" Text="Ctrl+Shift+C"/>
+                  <TextBlock Grid.Row="4" Grid.Column="1" Classes="small" Text="Copy translation"/>
+                  <TextBlock Grid.Row="5" Grid.Column="0" Classes="field" FontWeight="SemiBold" Text="Ctrl+Shift+S"/>
+                  <TextBlock Grid.Row="5" Grid.Column="1" Classes="small" Text="Swap languages"/>
+                  <TextBlock Grid.Row="6" Grid.Column="0" Classes="field" FontWeight="SemiBold" Text="Ctrl+B"/>
+                  <TextBlock Grid.Row="6" Grid.Column="1" Classes="small" Text="Toggle history sidebar"/>
+                  <TextBlock Grid.Row="7" Grid.Column="0" Classes="field" FontWeight="SemiBold" Text="Ctrl+1…9"/>
+                  <TextBlock Grid.Row="7" Grid.Column="1" Classes="small" Text="Select preset 1–9"/>
+                  <TextBlock Grid.Row="8" Grid.Column="0" Classes="field" FontWeight="SemiBold" Text="Ctrl+P"/>
+                  <TextBlock Grid.Row="8" Grid.Column="1" Classes="small" Text="Next preset"/>
+                  <TextBlock Grid.Row="9" Grid.Column="0" Classes="field" FontWeight="SemiBold" Text="Ctrl+,"/>
+                  <TextBlock Grid.Row="9" Grid.Column="1" Classes="small" Text="Settings"/>
+                  <TextBlock Grid.Row="10" Grid.Column="0" Classes="field" FontWeight="SemiBold" Text="Esc"/>
+                  <TextBlock Grid.Row="10" Grid.Column="1" Classes="small" Text="Cancel run or recording"/>
+                </Grid>
+              </StackPanel>
+            </Flyout>
+          </c:IconButton.Flyout>
+        </c:IconButton>
+
+        <c:IconButton x:Name="ThemeButton" Icon="{Binding Chrome.ThemeIcon}" IconSize="16" Padding="6,3"
+                      Command="{Binding Chrome.ToggleThemeCommand}" ToolTip.Tip="Appearance: light → dark → follow the OS"
+                      AutomationProperties.Name="Appearance"/>
+
+        <c:IconButton Icon="{Binding Chrome.SettingsIcon}" IconSize="16" Label="Settings" Padding="9,3" Click="OnSettings"
+                      ToolTip.Tip="{Binding Chrome.SettingsTip}" AutomationProperties.Name="Settings"/>
+      </StackPanel>
+    </Grid>
+  </Border>
+</UserControl>

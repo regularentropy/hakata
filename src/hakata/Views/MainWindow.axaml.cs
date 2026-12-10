@@ -24,17 +24,17 @@ public partial class MainWindow : Window, TranslateViewModel.IKeyboardHost
     readonly IServiceProvider services;
 
     /// <summary>The keyboard shortcuts' window-side capabilities (see TranslateViewModel.Keyboard.cs).</summary>
-    void TranslateViewModel.IKeyboardHost.FocusInput() => InputBox.Focus();
+    void TranslateViewModel.IKeyboardHost.FocusInput() => WorkspaceView.FocusInput();
     Task TranslateViewModel.IKeyboardHost.OpenSettingsAsync() => OpenSettingsAsync();
     IClipboard? TranslateViewModel.IKeyboardHost.GetClipboard() => Clipboard;
+
     readonly DispatcherTimer agoTimer;
     readonly DispatcherTimer disarmTimer;
     readonly DispatcherTimer recordingTimer;
-    bool outputPinned = true;
-    double lastOutputOffset;
-    double sidebarMinWidth;
-    double sidebarMaxWidth;
+    readonly double sidebarMinWidth;
+    readonly double sidebarMaxWidth;
     internal TranslateViewModel ViewModel { get; }
+    internal TextBox NewPresetBox => OptionsBarView.PresetNameInput;
 
     /// <summary>XAML designer entry point; the app resolves the real graph in <see cref="AppServices"/>.</summary>
     public MainWindow() : this(AppServices.Create()) { }
@@ -48,18 +48,13 @@ public partial class MainWindow : Window, TranslateViewModel.IKeyboardHost
 
         InitializeComponent();
         DataContext = ViewModel;
-        // the title names the active profile; the axaml Title stays the default-profile fallback.
-        // Resolved from the run's data dir (not the pointer): --profile launches never write the
-        // pointer, and a hot-swap persists it only after this window is already constructed.
+
         var profile = Profiles.ActiveNameForDir(Profiles.BaseDir, AppSettings.Dir);
         if (profile != Profiles.DefaultName) Title = $"Translate — {profile}";
 
-        // The sidebar lives in a fixed-width column the GridSplitter drags; the width itself is
-        // Chrome.SidebarWidth, persisted in settings. Hiding zeroes the column (MinWidth too, or
-        // layout would clamp it back) and showing restores the stored width.
         sidebarMinWidth = BodyGrid.ColumnDefinitions[0].MinWidth;
         sidebarMaxWidth = BodyGrid.ColumnDefinitions[0].MaxWidth;
-        BodyGrid.ColumnDefinitions[0].Width = new GridLength(AppSettings.DefaultSidebarWidth); // initial value; ApplySidebarColumn sets the stored one
+        BodyGrid.ColumnDefinitions[0].Width = new GridLength(AppSettings.DefaultSidebarWidth);
         ViewModel.Chrome.PropertyChanged += (_, e) =>
         {
             if (e.PropertyName == nameof(ChromeViewModel.SidebarVisible) ||
@@ -70,42 +65,33 @@ public partial class MainWindow : Window, TranslateViewModel.IKeyboardHost
             ViewModel.Chrome.SidebarWidth = BodyGrid.ColumnDefinitions[0].ActualWidth;
         ApplySidebarColumn();
 
+        HeaderView.SettingsRequested += async (_, _) => await SafeUi.Guard(() => OpenSettingsAsync());
+        FooterView.NewRequested += (_, _) =>
+        {
+            ViewModel.ClearAllCommand.Execute(null);
+            WorkspaceView.FocusInput();
+        };
+        FooterView.StatusLinkRequested += async (_, tab) => await SafeUi.Guard(() => OpenSettingsAsync(tab));
+
         RestoreGeometry();
         AddHandler(KeyDownEvent, OnWindowKeyDown, RoutingStrategies.Tunnel);
-        // Ctrl+click on the sound button re-renders the clip; tunnelled so the button never sees the
-        // press and does not also run its plain command
-        SpeakButton.AddHandler(PointerPressedEvent, OnSpeakForcePressed, RoutingStrategies.Tunnel);
-        // the status line is a link while an error names a settings tab; handledEventsToo because
-        // SelectableTextBlock marks the press handled for text selection, which would swallow a
-        // plain PointerPressed attribute handler
-        Status.AddHandler(PointerPressedEvent, OnStatusPressed, RoutingStrategies.Tunnel, handledEventsToo: true);
+
         Opened += (_, _) =>
         {
             RestorePosition();
-            InputBox.Focus();
-            // First run: nothing can be translated yet, so the setup dialog is the only useful next step.
+            WorkspaceView.FocusInput();
             if (!settingsService.Settings.HasProvider)
                 Dispatcher.UIThread.Post(() => _ = OpenSettingsAsync(), DispatcherPriority.Background);
         };
         Closing += (_, _) =>
         {
             SaveGeometry();
-            try { settingsService.Save(); } catch (Exception ex) { Program.LogCrash(ex); } // a locked file must not crash the exit
+            try { settingsService.Save(); } catch (Exception ex) { Program.LogCrash(ex); }
         };
 
-        SourceBox.ItemFilter = FuzzyMatch.Matches;
-        TargetBox.ItemFilter = FuzzyMatch.Matches;
-        // Click or Down opens the full language list; focusing alone must not leave a drop-down behind.
         PickerUi.EnableOnDemand(this);
-        // Keep the streaming text in view unless the user has scrolled up.
         ViewModel.PropertyChanged += OnViewModelPropertyChanged;
-        OutputScroll.ScrollChanged += (_, _) =>
-        {
-            var offset = OutputScroll.Offset.Y;
-            if (Math.Abs(offset - lastOutputOffset) < 0.5) return; // extent growth is not a user scroll
-            lastOutputOffset = offset;
-            outputPinned = OutputScroll.Extent.Height - OutputScroll.Viewport.Height - offset <= 24;
-        };
+
         DragDrop.SetAllowDrop(this, true);
         AddHandler(DragDrop.DragOverEvent, OnDragOver);
         AddHandler(DragDrop.DropEvent, OnDrop);
@@ -114,12 +100,10 @@ public partial class MainWindow : Window, TranslateViewModel.IKeyboardHost
         agoTimer.Tick += (_, _) => ViewModel.History.RefreshAgo();
         agoTimer.Start();
 
-        // while a dictation take is rolling, the status line counts it up once a second
         recordingTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         recordingTimer.Tick += (_, _) => ViewModel.Dictation.TickRecording();
         recordingTimer.Start();
 
-        // A destructive button that was clicked once stays armed for a few seconds, then disarms.
         disarmTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(4) };
         disarmTimer.Tick += (_, _) =>
         {
@@ -133,10 +117,8 @@ public partial class MainWindow : Window, TranslateViewModel.IKeyboardHost
             if ((e.PropertyName == nameof(HistoryViewModel.ClearArmed) && ViewModel.History.ClearArmed) ||
                 (e.PropertyName == nameof(HistoryViewModel.DeleteArmed) && ViewModel.History.DeleteArmed))
                 RestartDisarmTimer();
-            // the delete item stays open on the arming click (StaysOpenOnClick) so the confirm is one
-            // click away; close the menu once the arm is spent — the confirming click or the timer
             if (e.PropertyName == nameof(HistoryViewModel.DeleteArmed) && !ViewModel.History.DeleteArmed)
-                HistoryList.ContextMenu?.Close();
+                SidebarView.CloseContextMenu();
         };
         ViewModel.Presets.PropertyChanged += (_, e) =>
         {
@@ -144,7 +126,6 @@ public partial class MainWindow : Window, TranslateViewModel.IKeyboardHost
                 RestartDisarmTimer();
         };
 
-        // a closed window (hot profile swap replaces it) must not leave its timers ticking
         Closed += (_, _) => { agoTimer.Stop(); disarmTimer.Stop(); recordingTimer.Stop(); };
     }
 
@@ -160,13 +141,10 @@ public partial class MainWindow : Window, TranslateViewModel.IKeyboardHost
         if (ViewModel.Chrome.SidebarVisible)
         {
             column.MinWidth = sidebarMinWidth;
-            // a stored width from an older build can sit outside the clamps
             column.Width = new GridLength(Math.Clamp(ViewModel.Chrome.SidebarWidth, sidebarMinWidth, sidebarMaxWidth));
         }
         else
         {
-            // the dragged width is already in Chrome.SidebarWidth (the splitter's DragCompleted
-            // wrote it), so hiding only zeroes the column; showing restores the stored value
             column.MinWidth = 0;
             column.Width = new GridLength(0);
         }
@@ -176,25 +154,6 @@ public partial class MainWindow : Window, TranslateViewModel.IKeyboardHost
     internal Task TranslateNow() => ViewModel.TranslateAsync();
 
     internal Task RunExtrasForTest() => ViewModel.RunExtrasAsync();
-
-    /// <summary>
-    /// The source box grows with its text, so the empty area of the pane still has to put the caret
-    /// in it: the click lands on the scroll viewer around it.
-    /// </summary>
-    void OnInputAreaClick(object? sender, PointerPressedEventArgs e) => InputBox.Focus();
-
-    /// <summary>Shift+click ranges and Ctrl+click toggles are the list's own; the model just needs the set.</summary>
-    void OnHistorySelectionChanged(object? sender, SelectionChangedEventArgs e) =>
-        ViewModel.History.SetSelection(HistoryList.SelectedItems?.OfType<HistoryEntry>() ?? []);
-
-    /// <summary>Ctrl+click on the sound button: render the text again instead of replaying the cached clip.</summary>
-    void OnSpeakForcePressed(object? sender, PointerPressedEventArgs e)
-    {
-        if (!e.KeyModifiers.HasFlag(KeyModifiers.Control)) return;
-        if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
-        e.Handled = true;
-        ViewModel.Speak.ForceToggleCommand.Execute(null);
-    }
 
     // ---- window geometry -------------------------------------------------
 
@@ -227,7 +186,7 @@ public partial class MainWindow : Window, TranslateViewModel.IKeyboardHost
     {
         var settings = settingsService.Settings;
         settings.WindowMaximized = WindowState == WindowState.Maximized;
-        if (WindowState != WindowState.Normal) return; // maximised bounds are not the normal size
+        if (WindowState != WindowState.Normal) return;
         settings.WindowWidth = Width;
         settings.WindowHeight = Height;
         settings.WindowX = Position.X;
@@ -244,116 +203,26 @@ public partial class MainWindow : Window, TranslateViewModel.IKeyboardHost
         }
         catch (Exception ex)
         {
-            Program.LogCrash(ex); // a clipboard or dialog failure is not worth the process
+            Program.LogCrash(ex);
         }
     }
 
-    // ---- clipboard / dialogs / drop --------------------------------------
-
-    async void OnPaste(object? sender, RoutedEventArgs e) => await SafeUi.Guard(ViewModel.PasteAsync);
-
-/// <summary>The New button: clear both panes, then put the caret in the source box so typing starts the next translation.</summary>
-    void OnNew(object? sender, RoutedEventArgs? e)
-{
-    ViewModel.ClearAllCommand.Execute(null);
-    InputBox.Focus();
-}
-
-    async void OnCopy(object? sender, RoutedEventArgs e) => await SafeUi.Guard(ViewModel.CopyOutputAsync);
-
-    /// <summary>Copy button inside one alternative row; the row's <see cref="Alternative"/> is the data context.</summary>
-    async void OnCopyAlternative(object? sender, RoutedEventArgs e)
-    {
-        if (sender is not Control { DataContext: Alternative { Text.Length: > 0 } alt }) return;
-        await SafeUi.Guard(() => ViewModel.CopyTextAsync(alt.Text));
-    }
-
-    async void OnSettings(object? sender, RoutedEventArgs e) => await SafeUi.Guard(() => OpenSettingsAsync());
-
-    /// <summary>Opening the model menu rebuilds it from the user-added models (default + extras) — no network.</summary>
-    void OnModelButtonClick(object? sender, RoutedEventArgs e) => _ = ViewModel.LoadModelMenuAsync();
-
-    void OnModelPicked(object? sender, RoutedEventArgs e)
-    {
-        if (sender is Button { CommandParameter: string id }) ViewModel.PickModel(id);
-    }
-
-    void OnNewPresetKeyDown(object? sender, KeyEventArgs e)
-    {
-        if (e.Key != Key.Enter) return;
-        e.Handled = true;
-        if (ViewModel.Presets.AddPresetCommand.CanExecute(null))
-        {
-            ViewModel.Presets.AddPresetCommand.Execute(null);
-            SavePresetButton.Flyout?.Hide();
-        }
-    }
-
-    void OnSavePresetSubmit(object? sender, RoutedEventArgs e) => SavePresetButton.Flyout?.Hide();
-
-    void OnRenamePresetSubmit(object? sender, RoutedEventArgs e) =>
-        Dispatcher.UIThread.Post(() =>
-        {
-            if (string.IsNullOrEmpty(ViewModel.Presets.NewPresetName)) SavePresetButton.Flyout?.Hide();
-        });
-
-    /// <summary>Export button: renders (or reuses the cached) spoken translation and saves it as a
-    /// plain audio file via the OS save dialog.</summary>
-    async void OnExportSound(object? sender, RoutedEventArgs e) => await SafeUi.Guard(ExportSoundAsync);
-
-    async Task ExportSoundAsync()
-    {
-        var clip = await ViewModel.Speak.ClipForExportAsync();
-        if (clip is null) return;
-        var (audio, mime) = clip.Value;
-        var ext = mime switch
-        {
-            "audio/mpeg" => ".mp3",
-            "audio/wav" or "audio/x-wav" => ".wav",
-            "audio/ogg" => ".ogg",
-            "audio/aiff" or "audio/x-aiff" => ".aiff",
-            "audio/flac" => ".flac",
-            "audio/webm" => ".webm",
-            _ => ".audio",
-        };
-        var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
-        {
-            Title = "Save the spoken translation",
-            SuggestedFileName = "translation" + ext,
-            DefaultExtension = ext.TrimStart('.'),
-            FileTypeChoices = [new FilePickerFileType("Audio") { Patterns = ["*" + ext] }],
-        });
-        if (file is null) return; // cancelled
-        await using var stream = await file.OpenWriteAsync();
-        await stream.WriteAsync(audio);
-        ViewModel.Status = $"Saved {file.Name}";
-    }
+    // ---- settings & drag/drop --------------------------------------------
 
     async Task OpenSettingsAsync(int? tab = null)
     {
         var window = services.GetRequiredService<SettingsWindow>();
-        // a status-link click opens the dialog on the tab the error names
         if (tab is { } t && window.DataContext is SettingsViewModel vm) vm.SettingsTab = t;
         await window.ShowDialog(this);
         ViewModel.Chrome.SyncTheme();
-        ViewModel.Chrome.SidebarWidth = settingsService.Settings.SidebarWidth; // a width reset in Display applies at once
+        ViewModel.Chrome.SidebarWidth = settingsService.Settings.SidebarWidth;
         ViewModel.RefreshProviderLabel();
-        ViewModel.Presets.Reload(); // the Settings window's Presets tab may have added, renamed, reordered or imported presets
-    }
-
-    /// <summary>The status line is a link while the current error names a settings tab: the click
-    /// opens Settings there instead of selecting the status text.</summary>
-    async void OnStatusPressed(object? sender, PointerPressedEventArgs e)
-    {
-        if (!ViewModel.HasStatusSettingsTab) return;
-        e.Handled = true;
-        await SafeUi.Guard(() => OpenSettingsAsync(ViewModel.StatusSettingsTab));
+        ViewModel.Presets.Reload();
     }
 
     /// <summary>One MB of text is plenty for the source box (it warns past 20 000 chars); a bigger file is refused, not loaded.</summary>
     const long MaxDropBytes = 1024 * 1024;
 
-    /// <summary>Without a DragOver that offers an effect, Avalonia keeps the default DragEffects.None and the Drop never fires.</summary>
     void OnDragOver(object? sender, DragEventArgs e)
     {
         e.DragEffects = e.DataTransfer is { } data && SupportsDrop(data) ? DragDropEffects.Copy : DragDropEffects.None;
@@ -369,7 +238,7 @@ public partial class MainWindow : Window, TranslateViewModel.IKeyboardHost
         if (data.TryGetText() is { Length: > 0 } text)
         {
             ViewModel.InputText = text;
-            InputBox.Focus();
+            WorkspaceView.FocusInput();
         }
         else if (data.TryGetFiles() is { Length: > 0 } files)
         {
@@ -379,10 +248,9 @@ public partial class MainWindow : Window, TranslateViewModel.IKeyboardHost
         e.Handled = true;
     }
 
-    /// <summary>A dropped file loads its text into the source box, like pasting the file's contents.</summary>
     async Task LoadDroppedFileAsync(IStorageItem item)
     {
-        if (item is not IStorageFile file) return; // a dropped folder has no text to load
+        if (item is not IStorageFile file) return;
         try
         {
             string text;
@@ -400,7 +268,7 @@ public partial class MainWindow : Window, TranslateViewModel.IKeyboardHost
                 return;
             }
             ViewModel.InputText = text;
-            InputBox.Focus();
+            WorkspaceView.FocusInput();
         }
         catch (InvalidDataException)
         {
@@ -418,7 +286,7 @@ public partial class MainWindow : Window, TranslateViewModel.IKeyboardHost
 
     void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName == nameof(TranslateViewModel.OutputText) && ViewModel.IsBusy && outputPinned)
-            OutputScroll.ScrollToEnd();
+        if (e.PropertyName == nameof(TranslateViewModel.OutputText) && ViewModel.IsBusy)
+            WorkspaceView.ScrollOutputToEndIfPinned();
     }
 }

@@ -1,0 +1,87 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:c="using:Hakata.Controls"
+             xmlns:vm="using:Hakata.ViewModels"
+             x:Class="Hakata.Views.Main.MainFooter"
+             x:DataType="vm:TranslateViewModel"
+             x:CompileBindings="True">
+  <Border Background="{DynamicResource PanelBg}" BorderBrush="{DynamicResource Line}"
+          BorderThickness="0,1,0,0" Padding="14,0">
+    <Grid RowDefinitions="Auto,Auto">
+      <Grid Grid.Row="0" Height="6">
+        <ProgressBar IsIndeterminate="True" Height="3" Margin="0,0,0,3" VerticalAlignment="Top"
+                     IsVisible="{Binding ShowProgress}" Background="Transparent"
+                     Foreground="{DynamicResource Accent}" AutomationProperties.Name="Request in progress"/>
+      </Grid>
+
+      <Grid Grid.Row="1" ColumnDefinitions="*,Auto" Margin="0,0,0,7">
+        <Grid ColumnDefinitions="Auto,Auto,Auto,*" VerticalAlignment="Center" Margin="0,0,10,0">
+          <TextBlock Classes="field" x:Name="CharCount" Text="{Binding CharCount}" Margin="0,0,12,0"/>
+          <Button x:Name="UsageChip" Grid.Column="1" Padding="0" Margin="0,0,12,0" Background="Transparent"
+                  BorderThickness="0" AutomationProperties.Name="Set the token price"
+                  ToolTip.Tip="Tokens for the request (↑) and the response (↓), and what this pass cost. Click to set the price per 1M tokens.">
+            <StackPanel Orientation="Horizontal" Spacing="4">
+              <TextBlock Classes="field" Text="{Binding Usage.UsageLabel}" IsVisible="{Binding Usage.HasUsage}"/>
+              <TextBlock Classes="link" Text="Set token price" IsVisible="{Binding Usage.NoUsage}"/>
+            </StackPanel>
+            <Button.Flyout>
+              <Flyout Placement="Top">
+                <Flyout.FlyoutPresenterClasses>
+                  <x:String>compact</x:String>
+                </Flyout.FlyoutPresenterClasses>
+                <StackPanel Spacing="6">
+                  <TextBlock Text="Price per 1M tokens" Classes="title"/>
+                  <Grid ColumnDefinitions="Auto,6,Auto,*,Auto,4,Auto" RowDefinitions="Auto,Auto" RowSpacing="6">
+                    <TextBlock Grid.Row="0" Text="↑" Classes="field" FontWeight="SemiBold"
+                               Foreground="{DynamicResource Accent}" VerticalAlignment="Center"/>
+                    <TextBlock Grid.Row="0" Grid.Column="2" Text="Request" Classes="field" VerticalAlignment="Center"/>
+                    <TextBlock Grid.Row="0" Grid.Column="4" Text="$" Classes="field" VerticalAlignment="Center"/>
+                    <NumericUpDown Grid.Row="0" Grid.Column="6" Classes="price"
+                                   Value="{Binding Usage.InputPrice, Mode=TwoWay}"
+                                   AutomationProperties.Name="Request price per million tokens"/>
+                    <TextBlock Grid.Row="1" Text="↓" Classes="field" FontWeight="SemiBold"
+                               Foreground="{DynamicResource Accent}" VerticalAlignment="Center"/>
+                    <TextBlock Grid.Row="1" Grid.Column="2" Text="Response" Classes="field" VerticalAlignment="Center"/>
+                    <TextBlock Grid.Row="1" Grid.Column="4" Text="$" Classes="field" VerticalAlignment="Center"/>
+                    <NumericUpDown Grid.Row="1" Grid.Column="6" Classes="price"
+                                   Value="{Binding Usage.OutputPrice, Mode=TwoWay}"
+                                   AutomationProperties.Name="Response price per million tokens"/>
+                  </Grid>
+                  <TextBlock Classes="hint" Text="Cost = tokens × price. 0 shows counts only." TextWrapping="Wrap"/>
+                </StackPanel>
+              </Flyout>
+            </Button.Flyout>
+          </Button>
+          <TextBlock Grid.Column="2" Text="Long input — the provider may reject it" Classes="field"
+                     Foreground="{DynamicResource Warn}" Margin="0,0,12,0" IsVisible="{Binding IsLongInput}"/>
+          <SelectableTextBlock x:Name="Status" Grid.Column="3" Text="{Binding StatusDisplay}"
+                               Classes="status" Classes.error="{Binding IsError}"
+                               Classes.statusLink="{Binding HasStatusSettingsTab}"
+                               AutomationProperties.Name="Status" AutomationProperties.LiveSetting="Polite"
+                               TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding StatusTip}"/>
+        </Grid>
+
+        <WrapPanel Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center" ItemSpacing="6">
+          <c:IconButton Icon="Refresh" Label="Retry" Command="{Binding TranslateCommand}"
+                        IsVisible="{Binding IsError}" Classes="footerAction"
+                        ToolTip.Tip="Run the same translation again"
+                        AutomationProperties.Name="Retry the translation"/>
+          <c:IconButton Icon="PlusThick" Label="New" Click="OnNew"
+                        Classes="footerAction"
+                        ToolTip.Tip="Start a new translation — clears both panes and puts the caret in the source box (Ctrl+N)"
+                        AutomationProperties.Name="Start a new translation"/>
+          <c:IconButton x:Name="StopButton" Icon="Stop" Label="Stop" Command="{Binding StopCommand}"
+                        IsVisible="{Binding ShowProgress}" Classes="footerAction"
+                        ToolTip.Tip="Stop the running request (Esc)"
+                        AutomationProperties.Name="Stop the running request"/>
+          <c:IconButton x:Name="TranslateButton" Icon="Translate" IconSize="16" Label="Translate"
+                        Command="{Binding TranslateCommand}" IsVisible="{Binding NotBusy}" Padding="14,4"
+                        IsEnabled="{Binding HasProvider}"
+                        ToolTip.Tip="Translate the source text (Ctrl+Enter). Grey while no provider is connected."
+                        Background="{DynamicResource Accent}" Foreground="{DynamicResource AccentText}"
+                        FontWeight="SemiBold" BorderThickness="0"/>
+        </WrapPanel>
+      </Grid>
+    </Grid>
+  </Border>
+</UserControl>
