@@ -1559,12 +1559,12 @@ public partial class SelfTest
     /// <summary>Fake provider whose request blocks inside the provider until the test releases it:
     /// <see cref="started"/> fires the moment the request begins (before the provider's first await),
     /// so the test can watch the idle counter while the request is in flight.</summary>
-    sealed class GatedStub : ITranslationProvider
+    sealed class GatedStub : StubTranslationProvider
     {
         internal volatile TaskCompletionSource? started;
         internal volatile ManualResetEventSlim? gate;
 
-        public async IAsyncEnumerable<string> TranslateAsync(string text, string from, string to,
+        public override async IAsyncEnumerable<string> TranslateAsync(string text, string from, string to,
             TranslationOptions options, QualityTier tier, [EnumeratorCancellation] CancellationToken ct,
             Action<TokenUsage>? onUsage = null, Action<bool>? onCut = null)
         {
@@ -1575,18 +1575,7 @@ public partial class SelfTest
             yield return "Hallo";
         }
 
-        public Task<string> DetectAsync(string text, CancellationToken ct, Action<TokenUsage>? onUsage = null) =>
-            throw new NotSupportedException();
-
-        public Task<(string Description, List<Alternative> Items)> AlternativesAsync(
-            string text, string existing, string from, string to, CancellationToken ct, Action<TokenUsage>? onUsage = null) =>
-            throw new NotSupportedException();
-
-        public Task<List<WordInsight>> InsightsAsync(
-            string text, string translation, string from, string to, CancellationToken ct, Action<TokenUsage>? onUsage = null) =>
-            throw new NotSupportedException();
-
-        public async Task<(string Source, string Translation)> TransliterationAsync(
+        public override async Task<(string Source, string Translation)> TransliterationAsync(
             string text, string translation, string from, string to, CancellationToken ct, Action<TokenUsage>? onUsage = null)
         {
             started?.TrySetResult(); // the request has begun
@@ -1681,12 +1670,6 @@ public partial class SelfTest
     // delete refusals must carry a reason — "set B as default, still running in A, can't remove A"
     // was a silent dead end before the markers were split
 
-    sealed class FailingTranslateHandler : HttpMessageHandler
-    {
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
-            Task.FromResult(new HttpResponseMessage(HttpStatusCode.InternalServerError) { Content = new StringContent("translate boom") });
-    }
-
     [Fact]
     public async Task TranslateViewModelErrorResetsOnNormalStatus()
     {
@@ -1696,7 +1679,7 @@ public partial class SelfTest
             Providers = [new ProviderConfig { Name = "p", BaseUrl = "http://stub/v1", ApiKey = "test-key", Model = "mock" }],
         };
         var history = new History(dir);
-        using var http = new HttpClient(new FailingTranslateHandler());
+        using var http = new HttpClient(new FailingHttpHandler(HttpStatusCode.InternalServerError, "translate boom"));
         var provider = new OpenAiCompatibleProvider(http, settings);
         var vm = new TranslateViewModel(new SettingsService(settings), history,
             new TranslationCoordinator(provider, settings, history), provider, new FakeRecorder(), new FakePlayer());

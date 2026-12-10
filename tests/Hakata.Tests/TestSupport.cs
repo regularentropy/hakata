@@ -212,31 +212,40 @@ namespace Hakata
             await task;
         }
 
-        /// <summary>Provider stub whose translation blocks until the token fires (a run that only ends via Cancel).</summary>
-        protected sealed class BlockingStub : ITranslationProvider
+        /// <summary>Base stub for provider tests; unimplemented operations throw <see cref="NotSupportedException"/>.</summary>
+        protected abstract class StubTranslationProvider : ITranslationProvider
         {
-            public async IAsyncEnumerable<string> TranslateAsync(string text, string from, string to,
+            public virtual IAsyncEnumerable<string> TranslateAsync(string text, string from, string to,
+                TranslationOptions options, QualityTier tier, CancellationToken ct,
+                Action<TokenUsage>? onUsage = null, Action<bool>? onCut = null) =>
+                throw new NotSupportedException();
+
+            public virtual Task<string> DetectAsync(string text, CancellationToken ct, Action<TokenUsage>? onUsage = null) =>
+                throw new NotSupportedException();
+
+            public virtual Task<(string Description, List<Alternative> Items)> AlternativesAsync(
+                string text, string existing, string from, string to, CancellationToken ct, Action<TokenUsage>? onUsage = null) =>
+                throw new NotSupportedException();
+
+            public virtual Task<List<WordInsight>> InsightsAsync(
+                string text, string translation, string from, string to, CancellationToken ct, Action<TokenUsage>? onUsage = null) =>
+                throw new NotSupportedException();
+
+            public virtual Task<(string Source, string Translation)> TransliterationAsync(
+                string text, string translation, string from, string to, CancellationToken ct, Action<TokenUsage>? onUsage = null) =>
+                throw new NotSupportedException();
+        }
+
+        /// <summary>Provider stub whose translation blocks until the token fires (a run that only ends via Cancel).</summary>
+        protected sealed class BlockingStub : StubTranslationProvider
+        {
+            public override async IAsyncEnumerable<string> TranslateAsync(string text, string from, string to,
                 TranslationOptions options, QualityTier tier, [EnumeratorCancellation] CancellationToken ct,
                 Action<TokenUsage>? onUsage = null, Action<bool>? onCut = null)
             {
                 await Task.Delay(Timeout.Infinite, ct); // runs until cancelled
                 yield break; // unreachable
             }
-
-            public Task<string> DetectAsync(string text, CancellationToken ct, Action<TokenUsage>? onUsage = null) =>
-                throw new NotSupportedException();
-
-            public Task<(string Description, List<Alternative> Items)> AlternativesAsync(
-                string text, string existing, string from, string to, CancellationToken ct, Action<TokenUsage>? onUsage = null) =>
-                throw new NotSupportedException();
-
-            public Task<List<WordInsight>> InsightsAsync(
-                string text, string translation, string from, string to, CancellationToken ct, Action<TokenUsage>? onUsage = null) =>
-                throw new NotSupportedException();
-
-            public Task<(string Source, string Translation)> TransliterationAsync(
-                string text, string translation, string from, string to, CancellationToken ct, Action<TokenUsage>? onUsage = null) =>
-                throw new NotSupportedException();
         }
 
         /// <summary>Provider stub whose extras honor the token; everything else is out of scope here.</summary>
@@ -303,6 +312,12 @@ namespace Hakata
             public void Stop() => IsPlaying = false;
 
             public void Dispose() => IsPlaying = false;
+        }
+
+        protected sealed class FailingHttpHandler(HttpStatusCode status, string body) : HttpMessageHandler
+        {
+            protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+                Task.FromResult(new HttpResponseMessage(status) { Content = new StringContent(body) });
         }
 
         /// <summary>Scratch output under the OS temp dir, never a literal /tmp (Windows-first app).</summary>

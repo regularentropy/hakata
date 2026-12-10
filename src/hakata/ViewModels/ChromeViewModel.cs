@@ -91,81 +91,59 @@ public sealed partial class ChromeViewModel : Observable
 
     // Options persist as they change: the index in the combo box is the enum value. A no-op write
     // raises nothing, so re-setting the current value cannot mark the selected preset modified.
+    public static string[] GenderChoices { get; } = ["unspecified", "male", "female"];
+
+    void SetOption(bool unchanged, int value, Action<AppSettings> apply)
+    {
+        if (value < 0 || unchanged) return;
+        Persist(apply);
+        OptionsEdited?.Invoke();
+    }
+
+    void ApplyToneIndex(string index, Action<int> set, string propertyName)
+    {
+        if (int.TryParse(index, out var i)) set(i);
+        OnPropertyChanged(propertyName);
+    }
+
     public int FormalityIndex
     {
         get => (int)settings.Options.Formality;
-        set
-        {
-            if (value < 0 || settings.Options.Formality == (Formality)value) return;
-            Persist(s => s.Options.Formality = (Formality)value);
-            OptionsEdited?.Invoke();
-        }
+        set => SetOption(settings.Options.Formality == (Formality)value, value, s => s.Options.Formality = (Formality)value);
     }
 
     public int ComplexityIndex
     {
         get => (int)settings.Options.Complexity;
-        set
-        {
-            if (value < 0 || settings.Options.Complexity == (Complexity)value) return;
-            Persist(s => s.Options.Complexity = (Complexity)value);
-            OptionsEdited?.Invoke();
-        }
+        set => SetOption(settings.Options.Complexity == (Complexity)value, value, s => s.Options.Complexity = (Complexity)value);
     }
 
     public int StyleIndex
     {
         get => (int)settings.Options.Style;
-        set
-        {
-            if (value < 0 || settings.Options.Style == (Style)value) return;
-            Persist(s => s.Options.Style = (Style)value);
-            OptionsEdited?.Invoke();
-        }
+        set => SetOption(settings.Options.Style == (Style)value, value, s => s.Options.Style = (Style)value);
     }
 
     // The tone options are three pills each, so the index is set by command and the pills re-read it.
     [RelayCommand]
-    void SetFormality(string index)
-    {
-        if (int.TryParse(index, out var i)) FormalityIndex = i;
-        OnPropertyChanged(nameof(FormalityIndex));
-    }
+    void SetFormality(string index) => ApplyToneIndex(index, i => FormalityIndex = i, nameof(FormalityIndex));
 
     [RelayCommand]
-    void SetComplexity(string index)
-    {
-        if (int.TryParse(index, out var i)) ComplexityIndex = i;
-        OnPropertyChanged(nameof(ComplexityIndex));
-    }
+    void SetComplexity(string index) => ApplyToneIndex(index, i => ComplexityIndex = i, nameof(ComplexityIndex));
 
     [RelayCommand]
-    void SetStyle(string index)
-    {
-        if (int.TryParse(index, out var i)) StyleIndex = i;
-        OnPropertyChanged(nameof(StyleIndex));
-    }
+    void SetStyle(string index) => ApplyToneIndex(index, i => StyleIndex = i, nameof(StyleIndex));
 
     public int SpeakerIndex
     {
         get => (int)settings.Options.SpeakerGender;
-        set
-        {
-            if (value < 0 || settings.Options.SpeakerGender == (Gender)value) return;
-            Persist(s => s.Options.SpeakerGender = (Gender)value);
-            OptionsEdited?.Invoke();
-        }
+        set => SetOption(settings.Options.SpeakerGender == (Gender)value, value, s => s.Options.SpeakerGender = (Gender)value);
     }
 
     public int AddresseeIndex
     {
         get => (int)settings.Options.AddresseeGender;
-        set
-        {
-            if (value < 0 || settings.Options.AddresseeGender == (Gender)value) return;
-            Persist(s => s.Options.AddresseeGender = (Gender)value);
-            OptionsEdited?.Invoke();
-        }
+        set => SetOption(settings.Options.AddresseeGender == (Gender)value, value, s => s.Options.AddresseeGender = (Gender)value);
     }
 
     /// <summary>Republishes the five option indices so the combos repaint after a preset applied them.</summary>

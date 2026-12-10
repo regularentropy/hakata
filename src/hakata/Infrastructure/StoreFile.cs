@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Runtime.Versioning;
 using System.Text;
 using System.Threading.Tasks;
 
@@ -147,6 +148,25 @@ internal static class StoreFile
     }
 
     /// <summary>
+    /// Opens a file with 0600 mode set on the handle before any bytes land (off Windows),
+    /// so the file is never readable by anyone else even in the window before a later RestrictFile.
+    /// </summary>
+    [UnsupportedOSPlatform("windows")]
+    static FileStream OpenRestrictedUnix(string path, FileMode mode)
+    {
+        const UnixFileMode Mode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+        var file = new FileStream(path, new FileStreamOptions
+        {
+            Mode = mode,
+            Access = FileAccess.Write,
+            Share = FileShare.None,
+            UnixCreateMode = Mode, // applies at creation; the handle call below covers an existing file
+        });
+        File.SetUnixFileMode(file.SafeFileHandle, Mode); // set before the bytes land
+        return file;
+    }
+
+    /// <summary>
     /// Writes bytes with the 0600 mode set on the handle before the first byte lands (off Windows),
     /// so the file is never readable by anyone else even in the window before a later RestrictFile.
     /// </summary>
@@ -157,16 +177,23 @@ internal static class StoreFile
             File.WriteAllBytes(path, bytes);
             return;
         }
-        const UnixFileMode Mode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
-        using var file = new FileStream(path, new FileStreamOptions
-        {
-            Mode = FileMode.Create,
-            Access = FileAccess.Write,
-            Share = FileShare.None,
-            UnixCreateMode = Mode,
-        });
-        File.SetUnixFileMode(file.SafeFileHandle, Mode); // set before the bytes land
+        using var file = OpenRestrictedUnix(path, FileMode.Create);
         file.Write(bytes, 0, bytes.Length);
+    }
+
+    /// <summary>
+    /// Writes text with the 0600 mode set on the handle before the first byte lands (off Windows).
+    /// </summary>
+    internal static void WriteRestrictedText(string path, string contents)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            File.WriteAllText(path, contents);
+            return;
+        }
+        using var file = OpenRestrictedUnix(path, FileMode.Create);
+        using var writer = new StreamWriter(file);
+        writer.Write(contents);
     }
 
     /// <summary>Appends text with the 0600 mode set on the handle before the first byte lands (off Windows),
@@ -180,15 +207,7 @@ internal static class StoreFile
             File.AppendAllText(path, text);
             return;
         }
-        const UnixFileMode Mode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
-        using var file = new FileStream(path, new FileStreamOptions
-        {
-            Mode = FileMode.Append, // opens or creates, positioned at the end
-            Access = FileAccess.Write,
-            Share = FileShare.None,
-            UnixCreateMode = Mode, // applies at creation; the handle call below covers an existing file
-        });
-        File.SetUnixFileMode(file.SafeFileHandle, Mode); // set before the bytes land
+        using var file = OpenRestrictedUnix(path, FileMode.Append);
         var bytes = Encoding.UTF8.GetBytes(text);
         file.Write(bytes, 0, bytes.Length);
     }

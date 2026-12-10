@@ -314,21 +314,15 @@
                 <TextBlock Classes="field" Text="Speaker" VerticalAlignment="Center" Margin="0,0,2,0"
                            ToolTip.Tip="Gender of the person the text is about"/>
                 <ComboBox x:Name="SpeakerBox" Width="130" AutomationProperties.Name="Speaker gender"
-                          SelectedIndex="{Binding Chrome.SpeakerIndex, Mode=TwoWay}">
-                  <ComboBoxItem Content="unspecified"/>
-                  <ComboBoxItem Content="male"/>
-                  <ComboBoxItem Content="female"/>
-                </ComboBox>
+                          ItemsSource="{x:Static vm:ChromeViewModel.GenderChoices}"
+                          SelectedIndex="{Binding Chrome.SpeakerIndex, Mode=TwoWay}"/>
               </StackPanel>
               <StackPanel Classes="optGroup">
                 <TextBlock Classes="field" Text="Addressee" VerticalAlignment="Center" Margin="0,0,2,0"
                            ToolTip.Tip="Gender of the person being spoken to"/>
                 <ComboBox x:Name="AddresseeBox" Width="130" AutomationProperties.Name="Addressee gender"
-                          SelectedIndex="{Binding Chrome.AddresseeIndex, Mode=TwoWay}">
-                  <ComboBoxItem Content="unspecified"/>
-                  <ComboBoxItem Content="male"/>
-                  <ComboBoxItem Content="female"/>
-                </ComboBox>
+                          ItemsSource="{x:Static vm:ChromeViewModel.GenderChoices}"
+                          SelectedIndex="{Binding Chrome.AddresseeIndex, Mode=TwoWay}"/>
               </StackPanel>
               <StackPanel Classes="optGroup">
                 <TextBlock Classes="field" Text="Preset" VerticalAlignment="Center" Margin="0,0,2,0"

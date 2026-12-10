@@ -874,12 +874,6 @@ public partial class SelfTest
         }
     }
 
-    sealed class FailingSpeechHandler : HttpMessageHandler
-    {
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
-            Task.FromResult(new HttpResponseMessage(HttpStatusCode.InternalServerError) { Content = new StringContent("tts boom") });
-    }
-
     /// <summary>ClipForExportAsync catches provider errors and surfaces them on the status bar instead of
     /// letting them escape to SafeUi.Guard.</summary>
     [Fact]
@@ -891,7 +885,7 @@ public partial class SelfTest
             Providers = [new ProviderConfig { Name = "p", BaseUrl = "http://stub/v1", ApiKey = "test-key", Model = "mock" }],
         };
         var history = new History(dir);
-        using var http = new HttpClient(new FailingSpeechHandler());
+        using var http = new HttpClient(new FailingHttpHandler(HttpStatusCode.InternalServerError, "tts boom"));
         var provider = new OpenAiCompatibleProvider(http, settings);
         var vm = new TranslateViewModel(new SettingsService(settings), history,
             new TranslationCoordinator(provider, settings, history), provider, new FakeRecorder(), new FakePlayer());

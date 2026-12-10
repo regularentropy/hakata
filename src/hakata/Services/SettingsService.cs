@@ -155,7 +155,7 @@ public sealed class SettingsService(AppSettings settings)
         Directory.CreateDirectory(dir);
         StoreFile.RestrictDir(dir);
         // write beside the file and rename, so a crash mid-save cannot truncate settings.json
-        StoreFile.WriteAtomic(filePath, tmp => WriteRestricted(tmp, JsonSerializer.Serialize(Settings, AppJson.Options)));
+        StoreFile.WriteAtomic(filePath, tmp => StoreFile.WriteRestrictedText(tmp, JsonSerializer.Serialize(Settings, AppJson.Options)));
     }
 
     /// <summary>Raised after a price write lands, so the cost label and the price flyout re-read it.</summary>
@@ -218,30 +218,5 @@ public sealed class SettingsService(AppSettings settings)
     void ReportSaveFailure(string couldNotSave, Exception ex, Action<string>? report)
     {
         if (report is not null && !Settings.PersistenceDisabled) report(couldNotSave + ex.Message);
-    }
-
-    /// <summary>
-    /// Off Windows the file carries the plaintext key, so it is created 0600 before anything is
-    /// written and the app-owned directory 0700 (narrowed when an older build left it wide).
-    /// An HAKATA_HOME directory keeps its own mode; only the files inside are restricted.
-    /// </summary>
-    internal static void WriteRestricted(string path, string contents)
-    {
-        if (OperatingSystem.IsWindows())
-        {
-            File.WriteAllText(path, contents);
-            return;
-        }
-        const UnixFileMode Mode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
-        using var file = new FileStream(path, new FileStreamOptions
-        {
-            Mode = FileMode.Create,
-            Access = FileAccess.Write,
-            Share = FileShare.None,
-            UnixCreateMode = Mode,
-        });
-        File.SetUnixFileMode(file.SafeFileHandle, Mode); // set before the key bytes land
-        using var writer = new StreamWriter(file);
-        writer.Write(contents);
     }
 }
