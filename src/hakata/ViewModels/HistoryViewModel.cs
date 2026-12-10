@@ -60,6 +60,9 @@ public sealed partial class HistoryViewModel : Observable
     public bool HasSpend { get; private set; }
     public bool IsFavoritesFilter => FavoritesOnly;
     public bool CanAct => current is not null || Selection.Count > 0;
+    public bool HasSearchText => !string.IsNullOrEmpty(SearchText);
+    public bool HasSelection => Selection.Count > 0;
+    public string SelectionLabel => Selection.Count == 1 ? "1 selected" : $"{Selection.Count} selected";
 
     /// <summary>Every row picked in the list: Shift+click extends, Ctrl+click toggles one.</summary>
     public IReadOnlyList<HistoryEntry> Selection { get; private set; } = [];
@@ -81,6 +84,7 @@ public sealed partial class HistoryViewModel : Observable
         : "Clear the whole history (asks once)";
 
     public string DeleteButtonText => DeleteArmed ? "Confirm delete?" : "Delete selected";
+    public string DeleteRailText => DeleteArmed ? "Confirm?" : "Delete";
 
     /// <summary>Says how much the armed click will delete, instead of a bare "confirm".</summary>
     public string DeleteTip
@@ -93,17 +97,21 @@ public sealed partial class HistoryViewModel : Observable
         }
     }
 
-    void RaiseActionState() => Notify(nameof(CanAct), nameof(FavoriteIcon), nameof(FavoriteText));
+    void RaiseActionState() => Notify(nameof(CanAct), nameof(HasSelection), nameof(SelectionLabel), nameof(FavoriteIcon), nameof(FavoriteText));
 
     partial void OnFavoritesOnlyChanged(bool value) => Refresh();
 
-    partial void OnSearchTextChanged(string? value) => Refresh();
+    partial void OnSearchTextChanged(string? value)
+    {
+        OnPropertyChanged(nameof(HasSearchText));
+        Refresh();
+    }
 
     partial void OnClearArmedChanged(bool value) =>
         Notify(nameof(ClearButtonText), nameof(ClearTip));
 
     partial void OnDeleteArmedChanged(bool value) =>
-        Notify(nameof(DeleteButtonText), nameof(DeleteTip));
+        Notify(nameof(DeleteButtonText), nameof(DeleteRailText), nameof(DeleteTip));
 
     partial void OnSelectedEntryChanged(HistoryEntry? value)
     {
@@ -158,6 +166,8 @@ public sealed partial class HistoryViewModel : Observable
         if (ClearArmed) ClearArmed = false;
         if (DeleteArmed) DeleteArmed = false;
     }
+
+    [RelayCommand] void ClearSearch() => SearchText = "";
 
     [RelayCommand] void ShowAll() => Show(favoritesOnly: false);
     [RelayCommand] void ShowFavorites() => Show(favoritesOnly: true);

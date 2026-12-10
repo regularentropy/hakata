@@ -143,7 +143,14 @@
 
           <TextBox x:Name="HistorySearch" Grid.Row="2" Text="{Binding History.SearchText, Mode=TwoWay}"
                    PlaceholderText="Search history" Margin="0,0,0,4"
-                   AutomationProperties.Name="Search history"/>
+                   AutomationProperties.Name="Search history">
+            <TextBox.InnerRightContent>
+              <c:IconButton x:Name="ClearHistorySearchButton" Icon="Close" IconSize="14" Padding="4,0" MinHeight="0"
+                            Classes="quiet" IsVisible="{Binding History.HasSearchText}"
+                            Command="{Binding History.ClearSearchCommand}"
+                            ToolTip.Tip="Clear search" AutomationProperties.Name="Clear history search"/>
+            </TextBox.InnerRightContent>
+          </TextBox>
 
           <Grid Grid.Row="3">
             <ListBox x:Name="HistoryList" ItemsSource="{Binding History.Entries}" SelectionMode="Multiple"
@@ -200,7 +207,9 @@
           </Grid>
 
           <StackPanel Grid.Row="4" Spacing="4" Margin="0,6,0,0">
-            <!-- action rail: favorite and clear share the row under the list, not the tab row above it.
+            <TextBlock x:Name="SelectionCountLabel" Classes="field" Text="{Binding History.SelectionLabel}"
+                       IsVisible="{Binding History.HasSelection}" HorizontalAlignment="Center"/>
+            <!-- action rail: favorite and delete/clear share the row under the list, not the tab row above it.
                  A centered StackPanel, not a Grid: each button sizes to its own content (no cell to overflow)
                  and the pair centers as a group in the 210px rail. -->
             <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Center">
@@ -210,9 +219,15 @@
                             Command="{Binding History.ToggleFavoriteCommand}"
                             ToolTip.Tip="Star the selected or the shown translation"
                             AutomationProperties.Name="Favorite the selected translation"/>
-              <c:IconButton Icon="Delete" Label="{Binding History.ClearButtonText}"
+              <c:IconButton x:Name="DeleteSelectedButton" Icon="Delete" Label="{Binding History.DeleteRailText}"
+                            Command="{Binding History.DeleteSelectedCommand}" ToolTip.Tip="{Binding History.DeleteTip}"
+                            Classes.armed="{Binding History.DeleteArmed}"
+                            IsVisible="{Binding History.HasSelection}"
+                            AutomationProperties.Name="Delete selected history entries"/>
+              <c:IconButton x:Name="ClearHistoryButton" Icon="Delete" Label="{Binding History.ClearButtonText}"
                             Command="{Binding History.ClearCommand}" ToolTip.Tip="{Binding History.ClearTip}"
                             Classes.armed="{Binding History.ClearArmed}"
+                            IsVisible="{Binding !History.HasSelection}"
                             AutomationProperties.Name="Clear history"/>
             </StackPanel>
             <TextBlock x:Name="SpendLabel" Classes="field" Text="{Binding History.SpendLabel}" IsVisible="{Binding History.HasSpend}"
