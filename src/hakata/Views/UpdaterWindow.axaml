@@ -2,14 +2,13 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vm="using:Hakata.ViewModels"
         xmlns:mi="using:Material.Icons.Avalonia"
-        xmlns:md="clr-namespace:Markdown.Avalonia;assembly=Markdown.Avalonia"
         x:Class="Hakata.Views.UpdaterWindow"
         x:DataType="vm:UpdateViewModel"
         x:CompileBindings="True"
         Title="Update available"
         Icon="/Assets/app.png"
-        Width="560" Height="470"
-        MinWidth="480" MinHeight="360"
+        Width="560" Height="540"
+        MinWidth="480" MinHeight="420"
         ShowInTaskbar="False"
         WindowStartupLocation="CenterOwner"
         Background="{DynamicResource PageBg}">
@@ -43,39 +42,49 @@
     <Grid Grid.Row="2" RowDefinitions="Auto,*">
       <TextBlock Classes="field" Text="What's new" Margin="0,0,0,8"/>
       <Border Grid.Row="1" Classes="card" Padding="0">
-        <md:MarkdownScrollViewer x:Name="Notes" Padding="14,10" Markdown="{Binding ReleaseNotes}"
-                                 SelectionEnabled="True"/>
+        <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+          <SelectableTextBlock x:Name="Notes" Padding="14,10" TextWrapping="Wrap"/>
+        </ScrollViewer>
       </Border>
     </Grid>
 
-    <!-- actions -->
-    <Grid Grid.Row="3" Margin="0,16,0,0" ColumnDefinitions="*,Auto">
-      <StackPanel Spacing="4" VerticalAlignment="Center">
-        <TextBlock Classes="hint" Text="Opens the release page in your browser."/>
-        <TextBlock Classes="hint" Foreground="{DynamicResource Danger}" Text="{Binding Status}"
-                   IsVisible="{Binding HasStatus}"/>
-      </StackPanel>
-      <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
-        <Button Content="Later" Classes="dialogAction" IsCancel="True" Click="CloseButton_OnClick"
-                AutomationProperties.Name="Close without updating"/>
-        <Button Classes="dialogPrimary" IsDefault="True" Command="{Binding InstallUpdateCommand}"
-                IsVisible="{Binding CanInstall}" IsEnabled="{Binding !Installing}"
-                AutomationProperties.Name="Install update and restart">
-          <StackPanel Orientation="Horizontal" Spacing="6">
-            <mi:MaterialIcon Kind="Download" IconSize="14"/>
-            <TextBlock Text="Install and restart"/>
-          </StackPanel>
-        </Button>
-        <Button Classes="dialogPrimary" IsDefault="True" Command="{Binding OpenUpdateLinkCommand}"
-                IsVisible="{Binding CannotInstall}"
+    <!-- progress, state and actions -->
+    <StackPanel Grid.Row="3" Margin="0,16,0,0" Spacing="10">
+      <ProgressBar Minimum="0" Maximum="100" Value="{Binding Progress}" IsVisible="{Binding ShowProgress}"/>
+      <TextBlock Classes="hint" TextWrapping="Wrap" Text="{Binding StateText}" IsVisible="{Binding HasStateText}"/>
+      <TextBlock Classes="hint" TextWrapping="Wrap" Foreground="{DynamicResource Danger}" Text="{Binding Status}"
+                 IsVisible="{Binding HasStatus}"/>
+      <Grid ColumnDefinitions="Auto,*,Auto">
+        <Button Classes="dialogAction" Command="{Binding OpenUpdateLinkCommand}" IsEnabled="{Binding IsOpenLinkEnabled}"
                 AutomationProperties.Name="Open release page">
           <StackPanel Orientation="Horizontal" Spacing="6">
             <mi:MaterialIcon Kind="OpenInNew" IconSize="14"/>
-            <TextBlock Text="Open release page"/>
+            <TextBlock Text="Release page"/>
           </StackPanel>
         </Button>
-      </StackPanel>
-    </Grid>
+        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8">
+          <Button Content="{Binding IgnoreText}" Classes="dialogAction" Command="{Binding IgnoreOrDiscardCommand}"
+                  AutomationProperties.Name="Ignore this version or discard the download"/>
+          <Button Content="Close" Classes="dialogAction" IsCancel="True" Click="CloseButton_OnClick"
+                  AutomationProperties.Name="Close the window"/>
+          <Button Classes="dialogPrimary" IsDefault="True" Command="{Binding DownloadCommand}"
+                  IsVisible="{Binding ShowDownload}" IsEnabled="{Binding CanDownload}"
+                  AutomationProperties.Name="Download update">
+            <StackPanel Orientation="Horizontal" Spacing="6">
+              <mi:MaterialIcon Kind="Download" IconSize="14"/>
+              <TextBlock Text="Download update"/>
+            </StackPanel>
+          </Button>
+          <Button Classes="dialogPrimary" IsDefault="True" Command="{Binding RestartCommand}"
+                  IsVisible="{Binding ShowRestart}" AutomationProperties.Name="Restart and apply the update">
+            <StackPanel Orientation="Horizontal" Spacing="6">
+              <mi:MaterialIcon Kind="Restart" IconSize="14"/>
+              <TextBlock Text="Restart now"/>
+            </StackPanel>
+          </Button>
+        </StackPanel>
+      </Grid>
+    </StackPanel>
 
   </Grid>
 </Window>

@@ -326,166 +326,80 @@ public partial class SelfTest
         }
         finally { listener.Stop(); }
     }
-    /// <summary>An image URL found in rendered markdown must resolve through the same guarded fetch
-    /// as a validated link: only an absolute http(s) URL, judged at connect time on the exact
-    /// address the socket uses — so file: and every other scheme, relative paths, and local or
-    /// non-public targets are refused before anything is opened or connected, redirects are not
-    /// followed, and the body is capped. The app's engines share one resolver instance, obtained
-    /// here through the same factory the update window's engine is wired with.</summary>
-    [AvaloniaFact]
-    public async Task SecurityRenderedImageResources()
+    /// <summary>Release notes are shown as plain text: markup is stripped, links keep their address as
+    /// visible text, images and HTML disappear, and the length is capped.</summary>
+    [Fact]
+    public void SecurityReleaseNotesPlainText()
     {
-        var engine = MarkdownEngines.CreateGuarded();
-        Assert.True(ReferenceEquals(engine.Plugins.PathResolver, MarkdownEngines.GuardedPathResolver),
-            "factory-built engine resolves images through the app's shared guarded resolver");
-        var resolver = (GuardedImageResolver)MarkdownEngines.GuardedPathResolver;
-        // refused without any fetch: hostile schemes, local files, local targets, malformed values
-        string?[] refused =
-        {
-            "file:///etc/hostname", "FILE:///etc/hostname", "file:/etc/hostname", "file://localhost/etc/hostname",
-            "file:///mnt/p/Development/C%23/hakata/README.md", @"\\evil\share\x.png",
-            "data:image/png;base64,AAAA", "gopher://127.0.0.1:18743/x", "avares://hakata/Assets/app.png",
-            "image.png", "./rel.png", "/abs/local.png", "", "   ",
-            "http://127.0.0.1:18743/pixel.png", "https://[::1]/x.png", "http://0.0.0.0/x.png", "https://[::]/x.png",
-            "https://localhost/x.png", "http://sub.local/x.png", "http://host.internal/x.png",
-            "http://2130706433/x.png", "http://0x7f000001/x.png", "http://0177.0.0.1/x.png",
-            "HTTP://127.0.0.1/x.png", "http://user:pass@127.0.0.1/x.png", "http://127.0.0.1./x.png",
-            "http://[::ffff:127.0.0.1]/x.png", "http://[64:ff9b::7f00:1]/x.png", "http://[2002:7f00:1::]/x.png",
-            "http://[2001::80ff:fffe]/x.png", "http://[::7f00:1]/x.png",
-            "https://10.0.0.5/x.png", "https://172.16.0.1/x.png", "https://192.168.1.1/x.png",
-            "https://169.254.169.254/x.png", "https://100.64.0.1/x.png", "https://[fd00::1]/x.png",
-            "https://[fe80::1]/x.png", "https://[ff02::1]/x.png",
-        };
-        foreach (var r in refused)
-        {
-            var threw = false;
-            try { using var s = await resolver.ResolveImageResource(r!); }
-            catch (Exception) { threw = true; }
-            Assert.True(threw, $"guarded image resolver refuses [{r ?? "<null>"}]");
-        }
-        // the client the resolver fetches with: no redirect following, address judged at connect time
-        SocketsHttpHandler? handler = null;
-        for (var t = typeof(HttpClient); t is not null && handler is null; t = t.BaseType)
-            foreach (var f in t.GetFields(BindingFlags.NonPublic | BindingFlags.Instance))
-                if (f.GetValue(LinkGuard.LinkHttp) is SocketsHttpHandler s) { handler = s; break; }
-        Assert.True(handler is not null && !handler.AllowAutoRedirect,
-            "the shared fetch client does not follow redirects");
-        Assert.True(handler?.ConnectCallback is not null,
-            "the shared fetch client validates the destination address at connect time");
-        // the production cap the resolver applies to every image response is sane
-        Assert.True(GuardedImageResolver.MaxImageBytes >= 1024 * 1024, "rendered-image body cap is set");
-        // the cap mechanism itself, exercised with a hand-set small cap
-        using var atCap = new MemoryStream(new byte[16]);
-        var body = await ProviderHttp.ReadBytesCappedAsync(new StreamContent(atCap), 16, CancellationToken.None);
-        Assert.True(body.Length == 16, "a body exactly at the cap is accepted");
-        using var pastCap = new MemoryStream(new byte[17]);
-        var capThrew = false;
-        try { await ProviderHttp.ReadBytesCappedAsync(new StreamContent(pastCap), 16, CancellationToken.None); }
-        catch (HttpRequestException) { capThrew = true; }
-        Assert.True(capThrew, "a body past the cap is refused");
+        var plain = ReleaseNotesFormatter.ToPlainText(
+            "  ## What's new\n- **a fix** for `x`\n- see [docs](https://example.test/d) and <https://example.test/a>\n\n\n\n![shot](https://evil.test/p.png)\n<!-- hidden -->\n<b>bold</b>\n> quoted\n---\n```\ncode\n```");
+        Assert.True(plain == "What's new\n• a fix for x\n• see docs (https://example.test/d) and https://example.test/a\n\nshot\n\nbold\nquoted\ncode",
+            $"markdown is flattened to plain text (got '{plain}')");
+        Assert.True(ReleaseNotesFormatter.ToPlainText("") == ReleaseNotesFormatter.NoNotes, "empty notes give the fallback");
+        Assert.True(ReleaseNotesFormatter.ToPlainText("<!-- only -->") == ReleaseNotesFormatter.NoNotes, "notes that clean to nothing give the fallback");
+        var hostile = string.Concat(Enumerable.Repeat("> - ", 30_000)) + "x";
+        Assert.True(ReleaseNotesFormatter.ToPlainText(hostile).Length <= ReleaseNotesFormatter.MaxBodyLength,
+            "hostile marker runs stay within the cap");
+        Assert.True(ReleaseNotesFormatter.ToPlainText(new string('a', 300_000)).Length == ReleaseNotesFormatter.MaxBodyLength,
+            "oversize notes are truncated to the length cap");
     }
 
-    /// <summary>Release-notes markdown is parsed by a recursive engine, so the text handed to it
-    /// is work-bounded first (TextRules.BoundRenderedMarkdown, applied at the release-notes
-    /// property every render path reads): the total length is capped and every line's leading
-    /// blockquote/list marker run is collapsed to a small depth, so content-shaped input cannot
-    /// exhaust the parser stack or burn quadratic parse time. Ordinary notes pass through
-    /// unchanged. The engine round-trips below only ever see sanitized text.</summary>
-    [AvaloniaFact]
-    public void SecurityRenderedMarkdownBounds()
+    sealed class FakeInstaller(bool available, bool canStage, string? pending = null, string? downloads = "9.9.9",
+        bool arms = true, UpdateOutcome discard = UpdateOutcome.Succeeded) : IUpdateInstaller
     {
-        // ordinary notes pass through byte-identical
-        var notes = "## What's new\n- a fix\n- a feature\n\n> a quoted line\n>> a nested quote\n\n1. first\n2. second\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n```\ncode fence\n```";
-        Assert.True(TextRules.BoundRenderedMarkdown(notes) == notes, "ordinary release notes pass through unchanged");
-        Assert.True(TextRules.BoundRenderedMarkdown("  ## What's new\n- a fix  ".Trim()) == "## What's new\n- a fix",
-            "the trimmed notes shape passes through unchanged");
-        Assert.True(TextRules.BoundRenderedMarkdown("") == "", "empty notes pass through unchanged");
-
-        // hostile marker runs: blockquote, list, ordered list, mixed, CRLF-separated
-        string[] deep =
+        public bool IsAvailable => available;
+        public bool CanStage => canStage;
+        public bool HasPendingUpdate => pending is not null;
+        public string? PendingVersion => pending;
+        public Task<string?> CheckAsync(CancellationToken cancellationToken = default) => Task.FromResult(downloads);
+        public Task<string?> DownloadAsync(IProgress<double> progress, CancellationToken cancellationToken = default)
         {
-            string.Concat(Enumerable.Repeat("> ", 30_000)) + "x",
-            string.Concat(Enumerable.Repeat("> ", 10_000)) + "x",
-            string.Concat(Enumerable.Repeat(">", 60_000)) + "x",
-            string.Concat(Enumerable.Repeat("- ", 30_000)) + "x",
-            string.Concat(Enumerable.Repeat("* ", 30_000)) + "x",
-            string.Concat(Enumerable.Repeat("1. ", 20_000)) + "x",
-            string.Concat(Enumerable.Repeat("> - ", 10_000)) + "x",
-            string.Concat(Enumerable.Repeat("- > ", 10_000)) + "x",
-            string.Concat(Enumerable.Repeat("> > > x\r\n", 10_000)) + "x",
-        };
-        foreach (var d in deep)
-        {
-            var b = TextRules.BoundRenderedMarkdown(d);
-            Assert.True(LeadingMarkers(b) <= TextRules.MaxMarkdownNesting,
-                $"a {d.Length}-char marker run collapses to depth <= {TextRules.MaxMarkdownNesting} (got {LeadingMarkers(b)})");
+            progress.Report(0.5);
+            return Task.FromResult(downloads);
         }
-        // depth boundary: exactly at the cap is kept, one past it collapses
-        var atCap = string.Concat(Enumerable.Repeat("> ", TextRules.MaxMarkdownNesting)) + "x";
-        Assert.True(TextRules.BoundRenderedMarkdown(atCap) == atCap, "a marker run exactly at the depth cap is kept");
-        var pastCap = string.Concat(Enumerable.Repeat("> ", TextRules.MaxMarkdownNesting + 1)) + "x";
-        Assert.True(LeadingMarkers(TextRules.BoundRenderedMarkdown(pastCap)) == TextRules.MaxMarkdownNesting,
-            "a marker run one past the depth cap collapses to the cap");
-
-        // length cap: exactly at the cap is kept, one past it truncates
-        var atLen = new string('a', TextRules.MaxRenderedMarkdownChars);
-        Assert.True(TextRules.BoundRenderedMarkdown(atLen).Length == TextRules.MaxRenderedMarkdownChars,
-            "notes exactly at the length cap are kept");
-        var pastLen = new string('a', TextRules.MaxRenderedMarkdownChars + 1);
-        Assert.True(TextRules.BoundRenderedMarkdown(pastLen).Length == TextRules.MaxRenderedMarkdownChars,
-            "notes past the length cap are truncated to it");
-
-        // engine round-trip on SANITIZED hostile input through the app's engine factory:
-        // every transform must complete quickly (the unsanitized shapes abort the process,
-        // so they are never fed to the engine here)
-        var engine = MarkdownEngines.CreateGuarded();
-        foreach (var d in deep)
-        {
-            var b = TextRules.BoundRenderedMarkdown(d);
-            var sw = Stopwatch.StartNew();
-            var ctrl = engine.Transform(b);
-            sw.Stop();
-            Assert.True(ctrl is not null && sw.ElapsedMilliseconds < 5_000,
-                $"sanitized {d.Length}-char marker run renders via the app engine in {sw.ElapsedMilliseconds} ms");
-        }
-        // benign 60 KB notes: unchanged by the sanitizer and fast through the engine
-        var benign = string.Concat(Enumerable.Repeat("lorem ipsum dolor sit amet ", 2222)) + new string('a', 7);
-        Assert.True(benign.Length == 60_001 && TextRules.BoundRenderedMarkdown(benign) == benign,
-            "a benign 60 001-char line passes through unchanged");
-        var sw2 = Stopwatch.StartNew();
-        var ctrl2 = engine.Transform(TextRules.BoundRenderedMarkdown(benign));
-        sw2.Stop();
-        Assert.True(ctrl2 is not null && sw2.ElapsedMilliseconds < 5_000,
-            $"benign 60 KB notes render via the app engine in {sw2.ElapsedMilliseconds} ms");
-
-        // the release-notes property (what the update window binds to) applies the bound
-        var vm = new UpdateViewModel(new UpdateResponse("1.3.0", "https://example.invalid/x", deep[0]), new AppMetadata());
-        Assert.True(LeadingMarkers(vm.ReleaseNotes) <= TextRules.MaxMarkdownNesting,
-            "the release-notes property hands the engine depth-bounded text");
-        var bigVm = new UpdateViewModel(
-            new UpdateResponse("1.3.0", "https://example.invalid/x", new string('a', 300_000)), new AppMetadata());
-        Assert.True(bigVm.ReleaseNotes.Length == TextRules.MaxRenderedMarkdownChars,
-            "the release-notes property truncates oversize notes to the length cap");
+        public bool WaitExitThenApply() => arms;
+        public UpdateOutcome DiscardPending() => discard;
     }
 
-    /// <summary>Leading blockquote/list marker count of a line, mirroring the bound's scan.</summary>
-    static int LeadingMarkers(string s)
+    /// <summary>The update window's state machine: portable and elevated builds only inform, an installed one
+    /// downloads, stages, restarts or discards, and ignore records the release.</summary>
+    [Fact]
+    public async Task UpdateWindowStates()
     {
-        var i = 0; var n = 0;
-        while (i < s.Length)
-        {
-            var c = s[i];
-            if (c is ' ' or '\t') { i++; continue; }
-            if (c == '>') { n++; i++; continue; }
-            if (c is '-' or '*' or '+' && i + 1 < s.Length && s[i + 1] == ' ') { n++; i++; continue; }
-            if (char.IsDigit(c))
-            {
-                var j = i;
-                while (j < s.Length && char.IsDigit(s[j])) j++;
-                if (j + 1 < s.Length && s[j] == '.' && s[j + 1] == ' ') { n++; i = j + 1; continue; }
-            }
-            break;
-        }
-        return n;
-    }
-}
+        var meta = new AppMetadata();
+        var release = new UpdateResponse("9.9.9", "https://example.test/r", "notes");
+        Assert.True(new UpdateViewModel(release, meta, new FakeInstaller(false, false)).State == UpdateViewState.InfoPortable, "portable build informs only");
+        Assert.True(new UpdateViewModel(release, meta, new FakeInstaller(true, false)).State == UpdateViewState.InfoElevated, "elevated build informs only");
+        var staged = new UpdateViewModel(release, meta, new FakeInstaller(true, true, pending: "9.9.9"));
+        Assert.True(staged.State == UpdateViewState.Staged && staged.ShowRestart && staged.IgnoreText == "Discard download", "a package staged earlier opens in the staged state");
+
+        var vm = new UpdateViewModel(release, meta, new FakeInstaller(true, true));
+        Assert.True(vm.State == UpdateViewState.Ready && vm.CanDownload && vm.IgnoreText == "Ignore", "an installed build starts ready");
+        await vm.DownloadCommand.ExecuteAsync(null);
+        Assert.True(vm.State == UpdateViewState.Staged && vm.Progress == 100, "a finished download is staged");
+
+        var failed = new UpdateViewModel(release, meta, new FakeInstaller(true, true, downloads: null));
+        await failed.DownloadCommand.ExecuteAsync(null);
+        Assert.True(failed.State == UpdateViewState.DownloadFailed && failed.CanDownload, "a download that stages nothing can be retried");
+
+        var exits = 0;
+        vm.ExitRequested += () => exits++;
+        vm.RestartCommand.Execute(null);
+        Assert.True(exits == 1, "an armed restart asks the app to exit");
+        var noArm = new UpdateViewModel(release, meta, new FakeInstaller(true, true, pending: "9.9.9", arms: false));
+        noArm.RestartCommand.Execute(null);
+        Assert.True(noArm.State == UpdateViewState.RestartFailed, "a restart that could not be armed says so");
+
+        var closed = 0;
+        vm.CloseRequested += () => closed++;
+        vm.IgnoreOrDiscardCommand.Execute(null);
+        Assert.True(closed == 1, "discarding a staged download closes the window");
+        var stuck = new UpdateViewModel(release, meta, new FakeInstaller(true, true, pending: "9.9.9", discard: UpdateOutcome.Failed));
+        stuck.IgnoreOrDiscardCommand.Execute(null);
+        Assert.True(stuck.State == UpdateViewState.DiscardFailed, "a download that cannot be removed says so");
+
+        string? ignored = null;
+        var ready = new UpdateViewModel(release, meta, new FakeInstaller(true, true), ignore: t => ignored = t);
+        ready.IgnoreOrDiscardCommand.Execute(null);
+        Assert.True(ignored == "9.9.9", "ignore records the release tag");
+    }}

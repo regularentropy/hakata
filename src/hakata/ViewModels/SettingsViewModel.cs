@@ -341,6 +341,10 @@ public sealed partial class SettingsViewModel : Observable
         return null;
     }
 
+    /// <summary>Records the release the user chose to ignore, so the launch check stays quiet until a newer one.</summary>
+    internal void IgnoreUpdate(string tag) =>
+        settingsService.TryMutate(s => s.IgnoredUpdateTag = tag, "Could not save the ignored update: ", null);
+
     [RelayCommand]
     void Save()
     {

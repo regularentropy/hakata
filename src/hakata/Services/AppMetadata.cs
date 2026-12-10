@@ -47,4 +47,17 @@ internal sealed class AppMetadata
         RepositoryLink = $"https://github.com/{owner}/";
         APILink = $"{APIHost}/repos/{owner}/{RepositoryName}/releases/latest";
     }
+
+    /// <summary>GitHub API endpoint for a specific release tag, derived from <see cref="APILink"/>.</summary>
+    public string ReleaseApiLink(string tag)
+    {
+        const string latest = "/latest";
+        var releases = APILink.EndsWith(latest, StringComparison.OrdinalIgnoreCase)
+            ? APILink[..^latest.Length]
+            : APILink.TrimEnd('/');
+        return $"{releases}/tags/{tag}";
+    }
+
+    /// <summary>Web page URL for a specific release tag.</summary>
+    public string ReleaseByTagLink(string tag) => $"https://github.com/{Author}/{RepositoryName}/releases/tag/{tag}";
 }

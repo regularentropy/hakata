@@ -103,6 +103,66 @@ public partial class SelfTest : SelfTestBase
         Assert.Equal("", second.ReleaseNotes);
     }
 
+    [Fact]
+    public async Task UpdateServiceUsesVelopackWhenInstalled()
+    {
+        var metadata = new AppMetadata
+        {
+            Author = "regularentropy",
+            RepositoryName = "hakata",
+            APILink = "https://api.github.com/repos/regularentropy/hakata/releases/latest",
+            Version = new Version(1, 0, 0),
+        };
+
+        // 1. Installed & up to date: Velopack returns null -> no GitHub API call
+        var requests = 0;
+        using var http = new HttpClient(new StubMessageHandler(req =>
+        {
+            requests++;
+            if (req.RequestUri?.AbsolutePath.EndsWith("/tags/v1.5.0", StringComparison.Ordinal) == true)
+            {
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(
+                        "{\"tag_name\":\"v1.5.0\",\"html_url\":\"https://github.com/regularentropy/hakata/releases/tag/v1.5.0\",\"body\":\"## Notes\"}",
+                        Encoding.UTF8,
+                        "application/json"),
+                };
+            }
+            return new HttpResponseMessage(HttpStatusCode.NotFound);
+        }));
+
+        var current = new UpdateService(metadata, http, new StubVelopackInstaller(null));
+        Assert.Null(await current.CheckForUpdates());
+        Assert.Equal(0, requests);
+
+        // 2. Installed & update found: fetches release notes for the Velopack-announced version
+        var found = await new UpdateService(metadata, http, new StubVelopackInstaller("1.5.0")).CheckForUpdates();
+        Assert.NotNull(found);
+        Assert.Equal("1.5.0", found.Tag);
+        Assert.Equal("https://github.com/regularentropy/hakata/releases/tag/v1.5.0", found.Url);
+        Assert.Equal("## Notes", found.ReleaseNotes);
+
+        // 3. Installed & tag metadata fails: still returns the Velopack update with fallback URL
+        var fallback = await new UpdateService(metadata, http, new StubVelopackInstaller("1.6.0")).CheckForUpdates();
+        Assert.NotNull(fallback);
+        Assert.Equal("1.6.0", fallback.Tag);
+        Assert.Equal("https://github.com/regularentropy/hakata/releases/tag/v1.6.0", fallback.Url);
+        Assert.Equal("", fallback.ReleaseNotes);
+    }
+
+    sealed class StubVelopackInstaller(string? checkResult) : IUpdateInstaller
+    {
+        public bool IsAvailable => true;
+        public bool CanStage => true;
+        public bool HasPendingUpdate => false;
+        public string? PendingVersion => null;
+        public Task<string?> CheckAsync(CancellationToken cancellationToken = default) => Task.FromResult(checkResult);
+        public Task<string?> DownloadAsync(IProgress<double> progress, CancellationToken cancellationToken = default) => Task.FromResult<string?>(null);
+        public bool WaitExitThenApply() => false;
+        public UpdateOutcome DiscardPending() => UpdateOutcome.NothingToDo;
+    }
+
     sealed class StubMessageHandler(Func<HttpRequestMessage, HttpResponseMessage> respond) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>

@@ -1,35 +1,24 @@
 using System;
 using System.Linq;
-using System.Windows.Input;
+using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Documents;
 using Avalonia.Interactivity;
-using Avalonia.VisualTree;
-using Markdown.Avalonia;
+using Avalonia.Media;
 using Hakata.Services;
 using Hakata.ViewModels;
 
 namespace Hakata.Views;
 
-/// <summary>The update window: the found release's notes and the button that opens its page.</summary>
+/// <summary>The update window: the found release's notes and what can be done with it.</summary>
 public partial class UpdaterWindow : Window
 {
     /// <summary>XAML loader entry point; the app goes through <see cref="ShowFor"/>.</summary>
     public UpdaterWindow()
     {
         InitializeComponent();
-        // the release notes are feed-controlled markdown: a clicked link goes through the same
-        // validation as any external URL, so a non-http(s) scheme never reaches the OS handler,
-        // and an image the notes reference is fetched through the same guarded client, so it can
-        // neither open a local file nor probe this machine or the local network
-        Opened += (_, _) =>
-        {
-            var viewer = this.GetVisualDescendants().OfType<MarkdownScrollViewer>().FirstOrDefault();
-            if (viewer?.Engine is IMarkdownEngine engine)
-            {
-                engine.HyperlinkCommand = new GuardedHyperlinkCommand();
-                engine.Plugins.PathResolver = MarkdownEngines.GuardedPathResolver;
-            }
-        };
+        DataContextChanged += (_, _) => Attach();
+        Closed += (_, _) => (DataContext as UpdateViewModel)?.Cancel();
     }
 
     internal UpdaterWindow(UpdateViewModel viewModel) : this()
@@ -37,25 +26,72 @@ public partial class UpdaterWindow : Window
         DataContext = viewModel;
     }
 
+    void Attach()
+    {
+        if (DataContext is not UpdateViewModel vm) return;
+        vm.CloseRequested += Close;
+        // Update.exe is armed and waits for this process: leave the app so it can apply the package
+        vm.ExitRequested += () =>
+        {
+            Close();
+            (Application.Current?.ApplicationLifetime as Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime)
+                ?.Shutdown();
+        };
+        DrawNotes(vm);
+    }
+
+    /// <summary>Draws the notes: bold headings, real bullets, bold and links. A link names its target
+    /// before anything reaches the shell, because the label hides where a click really goes.</summary>
+    void DrawNotes(UpdateViewModel vm)
+    {
+        var box = Notes;
+        box.Inlines ??= new InlineCollection();
+        box.Inlines.Clear();
+        var size = box.FontSize;
+        var first = true;
+        foreach (var line in vm.Notes)
+        {
+            if (!first) box.Inlines.Add(new LineBreak());
+            first = false;
+            if (line.Kind == NoteLineKind.Blank) continue;
+
+            if (line.Kind == NoteLineKind.Bullet)
+                box.Inlines.Add(new Run(new string(' ', line.Indent) + "•  "));
+
+            var heading = line.Kind == NoteLineKind.Heading;
+            foreach (var run in line.Runs)
+            {
+                if (run.Url is { } url && !heading)
+                {
+                    var link = new HyperlinkButton { Content = run.Text, Padding = new Thickness(0), Margin = new Thickness(0),
+                        MinHeight = 0, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Bottom };
+                    link.Click += async (_, _) => await OpenLinkAsync(url);
+                    box.Inlines.Add(new InlineUIContainer(link));
+                    continue;
+                }
+                var r = new Run(run.Text);
+                if (heading || run.Bold) r.FontWeight = FontWeight.Bold;
+                if (heading) r.FontSize = size * (line.Level <= 2 ? 1.35 : 1.15);
+                box.Inlines.Add(r);
+            }
+        }
+    }
+
+    async System.Threading.Tasks.Task OpenLinkAsync(string url)
+    {
+        if (!LinkGuard.IsFetchableLink(url, out _)) return;
+        if (await ConfirmWindow.AskAsync(this, "Open link", $"Open this address in your browser?\n\n{url}", "Open"))
+            _ = LinkGuard.OpenExternal(url);
+    }
+
     void CloseButton_OnClick(object? sender, RoutedEventArgs e) => Close();
 
-    /// <summary>Opens the window for a found release; modal when there is an owner, otherwise standalone.</summary>
-    internal static void ShowFor(Window? owner, UpdateResponse update, AppMetadata metadata)
+    /// <summary>Opens the window for a found release; modal when there is an owner, otherwise standalone.
+    /// <paramref name="ignore"/> records the release the user chose to ignore.</summary>
+    internal static void ShowFor(Window? owner, UpdateResponse update, AppMetadata metadata, Action<string>? ignore = null)
     {
-        var window = new UpdaterWindow(new UpdateViewModel(update, metadata));
+        var window = new UpdaterWindow(new UpdateViewModel(update, metadata, ignore: ignore));
         if (owner is not null) _ = window.ShowDialog(owner);
         else window.Show();
-    }
-}
-
-/// <summary>A markdown hyperlink command that refuses anything LinkGuard would not fetch:
-/// feed-controlled link text must not dispatch arbitrary schemes to the OS handler.</summary>
-sealed class GuardedHyperlinkCommand : ICommand
-{
-    public event EventHandler? CanExecuteChanged;
-    public bool CanExecute(object? parameter) => true;
-    public void Execute(object? parameter)
-    {
-        if (parameter is string url) _ = LinkGuard.OpenExternal(url);
     }
 }

@@ -128,16 +128,23 @@ public partial class App : Application
     {
         try
         {
-            if (!services.GetRequiredService<SettingsService>().Settings.CheckUpdatesOnLaunch) return;
+            var settingsService = services.GetRequiredService<SettingsService>();
+            if (!settingsService.Settings.CheckUpdatesOnLaunch) return;
             var metadata = new AppMetadata();
             if (metadata.APILink.Length == 0) return; // no feed configured: nothing to ask
             var update = await new UpdateService(metadata, services.GetRequiredService<HttpClient>())
                 .CheckForUpdates();
             if (update is null) return;
+            // a release the user chose to ignore stays quiet until a newer one appears
+            if (settingsService.Settings.IgnoredUpdateTag == update.Tag) return;
             await Dispatcher.UIThread.InvokeAsync(() =>
             {
                 window.ViewModel.Chrome.ShowUpdate(update.Tag);
-                UpdaterWindow.ShowFor(window, update, metadata);
+                UpdaterWindow.ShowFor(window, update, metadata, tag =>
+                {
+                    settingsService.TryMutate(s => s.IgnoredUpdateTag = tag, "Could not save the ignored update: ", null);
+                    window.ViewModel.Chrome.ShowUpdate("");
+                });
             });
         }
         catch (Exception)

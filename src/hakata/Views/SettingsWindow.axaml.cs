@@ -73,7 +73,7 @@ public partial class SettingsWindow : Window
         {
             // both surfaces: the window over this dialog and the main window's header cog, which otherwise stays a plain cog until restart
             if (Owner is MainWindow main) main.ViewModel.Chrome.ShowUpdate(u.Tag);
-            UpdaterWindow.ShowFor(this, u, new AppMetadata());
+            UpdaterWindow.ShowFor(this, u, new AppMetadata(), viewModel.IgnoreUpdate);
         };
         // first run is "Set up your provider": what the build is can wait until a provider is on file
         AboutTab.IsVisible = !viewModel.IsFirstRun;

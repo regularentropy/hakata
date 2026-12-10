@@ -4,7 +4,6 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Headless.XUnit;
 using Avalonia.Media;
 using Material.Icons;
-using Markdown.Avalonia;
 using Microsoft.Extensions.DependencyInjection;
 using System;
 using System.Collections.Generic;
@@ -269,7 +268,7 @@ public class UiTests : SelfTestBase
 
     /// <summary>
     /// The update window: the view model's derived text (version chip, notes fallback and trim), then a
-    /// live window proving the XAML builds a MarkdownScrollViewer bound to the release notes.
+    /// live window proving the XAML builds a plain-text notes block bound to the release notes.
     /// </summary>
     [AvaloniaFact]
     public void UpdaterTest()
@@ -283,27 +282,16 @@ public class UiTests : SelfTestBase
         Assert.True(!vm.HasStatus, "HasStatus true before any open attempt");
         var trimmed = new UpdateViewModel(
             new UpdateResponse("1.3.0", "https://example.invalid/x", "  ## What's new\n- a fix  "), metadata);
-        Assert.True(trimmed.ReleaseNotes == "## What's new\n- a fix", $"trimmed notes gave '{trimmed.ReleaseNotes}'");
+        Assert.True(trimmed.ReleaseNotes == "What's new\n• a fix", $"trimmed notes gave '{trimmed.ReleaseNotes}'");
 
         var window = new UpdaterWindow(vm);
         window.Show();
         Pump(20);
-        var viewer = VisualExtensions.GetVisualDescendants(window)
-            .OfType<MarkdownScrollViewer>()
-            .FirstOrDefault();
-        Assert.True(viewer is not null, "no MarkdownScrollViewer in the visual tree");
-        Assert.True(viewer?.Markdown == vm.ReleaseNotes, $"viewer Markdown was '{viewer?.Markdown}'");
-        // security-audit C2 (2026-11-16): the release-notes viewer must not ship the package-default
-        // HyperlinkCommand, which dispatches any scheme to the OS handler
-        var linkCmd = (viewer?.Engine as IMarkdownEngine)?.HyperlinkCommand;
-        Assert.True(linkCmd is not null && linkCmd.GetType().Name != "DefaultHyperlinkCommand",
-            $"viewer HyperlinkCommand is {linkCmd?.GetType().Name ?? "null"}, not the package default");
-        linkCmd?.Execute("file:///etc/hostname"); // guarded command: refused before any Process.Start (a dispatch throws and fails the test)
-        // an image URL in the rendered notes must resolve through the app's guarded resolver,
-        // not the package default that fetches any http(s) URL and opens file: paths
-        var pathResolver = (viewer?.Engine as IMarkdownEngine)?.Plugins?.PathResolver;
-        Assert.True(pathResolver is not null && ReferenceEquals(pathResolver, MarkdownEngines.GuardedPathResolver),
-            $"viewer PathResolver is {pathResolver?.GetType().Name ?? "null"}, the app's guarded resolver");
+        var notes = VisualExtensions.GetVisualDescendants(window)
+            .OfType<SelectableTextBlock>()
+            .FirstOrDefault(t => t.Name == "Notes");
+        Assert.True(notes is not null, "no notes text block in the visual tree");
+        Assert.True(notes?.Inlines is { Count: > 0 }, "the notes block was not filled");
         window.Close();
     }
 

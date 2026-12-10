@@ -149,6 +149,9 @@ public sealed class AppSettings
     // read the release feed quietly at launch; only a newer release shows itself (header button)
     public bool CheckUpdatesOnLaunch { get; set; } = true;
 
+    // the release the user chose to ignore: the launch check stays quiet until a different one appears
+    public string IgnoredUpdateTag { get; set; } = "";
+
     // window geometry, restored on the next run
     public double WindowWidth { get; set; } = 1040;
     public double WindowHeight { get; set; } = 700;
