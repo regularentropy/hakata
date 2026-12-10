@@ -1802,4 +1802,109 @@ public partial class SelfTest
             try { Directory.Delete(dir, recursive: true); } catch { }
         }
     }
+
+    [Fact]
+    public async Task AlternativesFailureSetsStatusDetail()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "hakata-test-" + Guid.NewGuid().ToString("n"));
+        try
+        {
+            Directory.CreateDirectory(dir);
+            var settings = new AppSettings
+            {
+                Providers = [new ProviderConfig { Name = "p", BaseUrl = "http://stub/v1", ApiKey = "test-key", Model = "mock" }],
+            };
+            var history = new History(dir);
+            using var http = new HttpClient(new FailingHttpHandler(HttpStatusCode.InternalServerError, "alternatives boom"));
+            var provider = new OpenAiCompatibleProvider(http, settings);
+            using var vm = new TranslateViewModel(new SettingsService(settings), history,
+                new TranslationCoordinator(provider, settings, history), provider, new FakeRecorder(), new FakePlayer());
+
+            vm.InputText = "hello";
+            vm.OutputText = "bonjour";
+            vm.IsStale = false;
+
+            await vm.AlternativesAsync();
+
+            Assert.True(vm.AlternativesFailed);
+            Assert.Equal("Alternatives failed", vm.Status);
+            Assert.True(vm.IsError);
+            Assert.False(string.IsNullOrEmpty(vm.StatusDetail));
+            Assert.Equal(vm.StatusDetail, vm.StatusTip);
+        }
+        finally
+        {
+            try { Directory.Delete(dir, recursive: true); } catch { }
+        }
+    }
+
+    [Fact]
+    public void HasOutputTracksOutputText()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "hakata-test-" + Guid.NewGuid().ToString("n"));
+        try
+        {
+            Directory.CreateDirectory(dir);
+            var settings = new AppSettings();
+            var history = new History(dir);
+            var provider = new OpenAiCompatibleProvider(new HttpClient(), settings);
+            using var vm = new TranslateViewModel(new SettingsService(settings), history,
+                new TranslationCoordinator(provider, settings, history), provider, new FakeRecorder(), new FakePlayer());
+
+            var changed = new List<string?>();
+            vm.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+
+            Assert.False(vm.HasOutput);
+            vm.OutputText = "bonjour";
+            Assert.True(vm.HasOutput);
+            Assert.Contains(nameof(TranslateViewModel.HasOutput), changed);
+
+            changed.Clear();
+            vm.OutputText = "";
+            Assert.False(vm.HasOutput);
+            Assert.Contains(nameof(TranslateViewModel.HasOutput), changed);
+        }
+        finally
+        {
+            try { Directory.Delete(dir, recursive: true); } catch { }
+        }
+    }
+
+    [Fact]
+    public async Task CopyTextPreservesAndRestoresErrorStatus()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "hakata-test-" + Guid.NewGuid().ToString("n"));
+        try
+        {
+            Directory.CreateDirectory(dir);
+            var settings = new AppSettings();
+            var history = new History(dir);
+            var provider = new OpenAiCompatibleProvider(new HttpClient(), settings);
+            using var vm = new TranslateViewModel(new SettingsService(settings), history,
+                new TranslationCoordinator(provider, settings, history), provider, new FakeRecorder(), new FakePlayer());
+
+            vm.Status = "Translation failed";
+            vm.IsError = true;
+            vm.StatusDetail = "raw 500 error";
+            vm.StatusSettingsTab = 0;
+
+            await vm.CopyTextAsync("bonjour");
+
+            Assert.Equal("Copied", vm.Status);
+            Assert.False(vm.IsError);
+            Assert.Null(vm.StatusDetail);
+            Assert.Null(vm.StatusSettingsTab);
+
+            await Task.Delay(2250, TestContext.Current.CancellationToken);
+
+            Assert.Equal("Translation failed", vm.Status);
+            Assert.True(vm.IsError);
+            Assert.Equal("raw 500 error", vm.StatusDetail);
+            Assert.Equal(0, vm.StatusSettingsTab);
+        }
+        finally
+        {
+            try { Directory.Delete(dir, recursive: true); } catch { }
+        }
+    }
 }

@@ -278,6 +278,25 @@ public partial class MainWindow : Window, TranslateViewModel.IKeyboardHost
         if (sender is Button { CommandParameter: string id }) ViewModel.PickModel(id);
     }
 
+    void OnNewPresetKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Enter) return;
+        e.Handled = true;
+        if (ViewModel.Presets.AddPresetCommand.CanExecute(null))
+        {
+            ViewModel.Presets.AddPresetCommand.Execute(null);
+            SavePresetButton.Flyout?.Hide();
+        }
+    }
+
+    void OnSavePresetSubmit(object? sender, RoutedEventArgs e) => SavePresetButton.Flyout?.Hide();
+
+    void OnRenamePresetSubmit(object? sender, RoutedEventArgs e) =>
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (string.IsNullOrEmpty(ViewModel.Presets.NewPresetName)) SavePresetButton.Flyout?.Hide();
+        });
+
     /// <summary>Export button: renders (or reuses the cached) spoken translation and saves it as a
     /// plain audio file via the OS save dialog.</summary>
     async void OnExportSound(object? sender, RoutedEventArgs e) => await SafeUi.Guard(ExportSoundAsync);

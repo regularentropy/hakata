@@ -354,11 +354,13 @@
                       <StackPanel Width="270" Spacing="6">
                         <TextBlock Text="Preset name" Classes="title"/>
                         <TextBox x:Name="NewPresetBox" Text="{Binding Presets.NewPresetName, Mode=TwoWay}"
-                                 PlaceholderText="Minecraft Gaming"/>
-                        <Button Content="Save as preset" Command="{Binding Presets.AddPresetCommand}" Padding="8,2"
+                                 PlaceholderText="Minecraft Gaming" KeyDown="OnNewPresetKeyDown"/>
+                        <Button Content="Save as preset" Command="{Binding Presets.AddPresetCommand}"
+                                Click="OnSavePresetSubmit" Padding="8,2"
                                 HorizontalAlignment="Left"
                                 AutomationProperties.Name="Save the context as a preset"/>
-                        <Button Content="Rename selected" Command="{Binding Presets.RenamePresetCommand}" Padding="8,2"
+                        <Button Content="Rename selected" Command="{Binding Presets.RenamePresetCommand}"
+                                Click="OnRenamePresetSubmit" Padding="8,2"
                                 HorizontalAlignment="Left"
                                 AutomationProperties.Name="Rename the selected preset"/>
                         <TextBlock Classes="hint" Text="Saving under an existing name overwrites that preset. Rename keeps its identity and the current selection. The context box below edits the selected preset."
@@ -453,7 +455,8 @@
               <!-- star column: the buttons keep to one row until the pane is squeezed to its MinWidth -->
               <WrapPanel Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center">
                 <c:IconButton x:Name="CopyButton" Icon="ContentCopy" Classes="paneAction"
-                              Click="OnCopy" ToolTip.Tip="Copy the translation to the clipboard (Ctrl+C on a selection)"
+                              Click="OnCopy" IsEnabled="{Binding HasOutput}"
+                              ToolTip.Tip="Copy the translation to the clipboard (Ctrl+C on a selection)"
                               AutomationProperties.Name="Copy the translation"/>
                 <c:IconButton x:Name="FavoriteOutputButton" Icon="{Binding History.FavoriteIcon}"
                               Classes="paneAction" Command="{Binding History.ToggleFavoriteCommand}"

@@ -216,6 +216,7 @@ public sealed partial class TranslateViewModel : Observable, IDisposable
 
     public bool InputHintVisible => string.IsNullOrEmpty(InputText);
     public bool OutputHintVisible => string.IsNullOrEmpty(OutputText);
+    public bool HasOutput => OutputText.Length > 0;
     public bool HasDetected => Detected.Length > 0;
     public bool HasLanguageHint => LanguageHint.Length > 0;
     public bool NotBusy => !IsBusy;
@@ -280,6 +281,7 @@ public sealed partial class TranslateViewModel : Observable, IDisposable
     partial void OnOutputTextChanged(string value)
     {
         OnPropertyChanged(nameof(OutputHintVisible));
+        OnPropertyChanged(nameof(HasOutput));
         OnPropertyChanged(nameof(ExtrasEnabled));
         OnPropertyChanged(nameof(CanSpeak));
     }
@@ -528,6 +530,7 @@ public sealed partial class TranslateViewModel : Observable, IDisposable
             AlternativesFailed = true;
             AlternativesDescription = ProviderErrors.StatusMessage(ex, "Alternatives", settings.Route(Chrome.Tier).BaseUrl);
             Status = "Alternatives failed";
+            StatusDetail = ex.Message;
             IsError = true;
             StatusSettingsTab = ProviderErrors.SettingsTabFor(ex);
         }

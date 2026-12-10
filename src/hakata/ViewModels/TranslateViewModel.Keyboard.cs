@@ -99,8 +99,16 @@ public partial class TranslateViewModel
     /// <summary>Ctrl+Shift+V and the paste button: the clipboard's text into the source box.</summary>
     public async Task PasteAsync()
     {
-        if (KeyboardHost?.GetClipboard() is { } cb && await cb.TryGetTextAsync() is { Length: > 0 } text)
+        if (KeyboardHost?.GetClipboard() is not { } cb) return;
+        if (await cb.TryGetTextAsync() is { Length: > 0 } text)
+        {
             InputText = text;
+            KeyboardHost.FocusInput();
+        }
+        else
+        {
+            Status = "Clipboard has no text";
+        }
     }
 
     /// <summary>The copy button: the translation onto the clipboard.</summary>
@@ -116,7 +124,13 @@ public partial class TranslateViewModel
     public async Task CopyTextAsync(string text)
     {
         if (KeyboardHost?.GetClipboard() is { } cb) await cb.SetTextAsync(text);
-        if (Status != "Copied") statusBeforeCopy = Status;
+        if (Status != "Copied")
+        {
+            statusBeforeCopy = Status;
+            isErrorBeforeCopy = IsError;
+            statusDetailBeforeCopy = StatusDetail;
+            statusSettingsTabBeforeCopy = StatusSettingsTab;
+        }
         Status = "Copied";
         copyStatusCts?.Cancel();
         var cts = new CancellationTokenSource();
@@ -126,11 +140,20 @@ public partial class TranslateViewModel
 
     CancellationTokenSource? copyStatusCts;
     string statusBeforeCopy = "";
+    bool isErrorBeforeCopy;
+    string? statusDetailBeforeCopy;
+    int? statusSettingsTabBeforeCopy;
 
     async Task RestoreStatusAfterCopyAsync(CancellationToken token)
     {
         try { await Task.Delay(2000, token); }
         catch (OperationCanceledException) { return; }
-        if (Status == "Copied") Status = statusBeforeCopy;
+        if (Status == "Copied")
+        {
+            Status = statusBeforeCopy;
+            IsError = isErrorBeforeCopy;
+            StatusDetail = statusDetailBeforeCopy;
+            StatusSettingsTab = statusSettingsTabBeforeCopy;
+        }
     }
 }

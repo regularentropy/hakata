@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Headless.XUnit;
+using Avalonia.Input.Platform;
 using Avalonia.Media;
 using Material.Icons;
 using Microsoft.Extensions.DependencyInjection;
@@ -330,5 +331,91 @@ public class UiTests : SelfTestBase
         }
         Console.WriteLine(failures.Count == 0 ? "spintest: spinner pairs identical" : $"spintest: {failures.Count} unequal pair(s)");
         Assert.True(failures.Count == 0, string.Join("; ", failures));
+    }
+
+    sealed class SpyKeyboardHost(Avalonia.Input.Platform.IClipboard? clipboard) : TranslateViewModel.IKeyboardHost
+    {
+        public int FocusCalls { get; private set; }
+        public void FocusInput() => FocusCalls++;
+        public System.Threading.Tasks.Task OpenSettingsAsync() => System.Threading.Tasks.Task.CompletedTask;
+        public Avalonia.Input.Platform.IClipboard? GetClipboard() => clipboard;
+    }
+
+    [AvaloniaFact]
+    public void CopyButtonIsEnabledOnlyWhenHasOutput()
+    {
+        using var services = AppServices.Create();
+        var window = services.GetRequiredService<MainWindow>();
+        window.Show();
+        Pump(10);
+
+        var copyButton = window.FindControl<IconButton>("CopyButton");
+        Assert.NotNull(copyButton);
+        Assert.False(copyButton!.IsEnabled);
+
+        window.ViewModel.OutputText = "bonjour";
+        Pump(5);
+        Assert.True(copyButton.IsEnabled);
+
+        window.ViewModel.OutputText = "";
+        Pump(5);
+        Assert.False(copyButton.IsEnabled);
+
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async System.Threading.Tasks.Task PasteAsyncFocusesInputAndReportsEmptyClipboard()
+    {
+        using var services = AppServices.Create();
+        var window = services.GetRequiredService<MainWindow>();
+        window.Show();
+        Pump(10);
+
+        var spy = new SpyKeyboardHost(window.Clipboard);
+        window.ViewModel.KeyboardHost = spy;
+
+        await window.Clipboard!.ClearAsync();
+        await window.ViewModel.PasteAsync();
+        Assert.Equal("Clipboard has no text", window.ViewModel.Status);
+        Assert.Equal(0, spy.FocusCalls);
+
+        await window.Clipboard.SetTextAsync("hello from clipboard");
+        await window.ViewModel.PasteAsync();
+        Assert.Equal("hello from clipboard", window.ViewModel.InputText);
+        Assert.Equal(1, spy.FocusCalls);
+
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public void PresetFlyoutEnterSavesAndCloses()
+    {
+        using var services = AppServices.Create();
+        var window = services.GetRequiredService<MainWindow>();
+        window.Show();
+        Pump(10);
+
+        var saveBtn = window.FindControl<IconButton>("SavePresetButton");
+        Assert.NotNull(saveBtn);
+        Assert.NotNull(saveBtn!.Flyout);
+        saveBtn.Flyout!.ShowAt(saveBtn);
+        Pump(10);
+        Assert.True(saveBtn.Flyout.IsOpen);
+
+        window.ViewModel.Presets.NewPresetName = "Gaming";
+        Pump(5);
+        window.NewPresetBox.RaiseEvent(new Avalonia.Input.KeyEventArgs
+        {
+            RoutedEvent = Avalonia.Input.InputElement.KeyDownEvent,
+            Key = Avalonia.Input.Key.Enter,
+        });
+        Pump(10);
+
+        Assert.Contains(window.ViewModel.Presets.Items, p => p.Name == "Gaming");
+        Assert.Equal("", window.ViewModel.Presets.NewPresetName);
+        Assert.False(saveBtn.Flyout.IsOpen);
+
+        window.Close();
     }
 }
