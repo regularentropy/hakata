@@ -558,6 +558,21 @@
             <Setter Property="BorderThickness" Value="0,0,0,1"/>
             <Setter Property="Padding" Value="12,7,12,6"/>
         </Style>
+        <Style Selector="Border.paneCard">
+            <Setter Property="Background" Value="{DynamicResource PageBg}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource Line}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="CornerRadius" Value="10"/>
+        </Style>
+        <Style Selector="Border.paneCard:focus-within">
+            <Setter Property="BorderBrush" Value="{DynamicResource TextFaint}"/>
+        </Style>
+        <Style Selector="GridSplitter.paneSplitter">
+            <Setter Property="Background" Value="Transparent"/>
+        </Style>
+        <Style Selector="GridSplitter.paneSplitter:pointerover">
+            <Setter Property="Background" Value="{DynamicResource LineSoft}"/>
+        </Style>
         <!-- pane toolbar icon buttons: one metric instead of eight copies -->
         <Style Selector="c|IconButton.paneAction">
             <Setter Property="IconSize" Value="15"/>

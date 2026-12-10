@@ -59,6 +59,27 @@ public partial class TranslateViewModel
             return;
         }
 
+        if (ctrl && shift && e.Key == Key.C)
+        {
+            e.Handled = true;
+            await CopyOutputAsync();
+            return;
+        }
+
+        if (ctrl && shift && e.Key == Key.S)
+        {
+            e.Handled = true;
+            if (SwapCommand.CanExecute(null)) SwapCommand.Execute(null);
+            return;
+        }
+
+        if (ctrl && e.Key == Key.B)
+        {
+            e.Handled = true;
+            Chrome.ToggleSidebarCommand.Execute(null);
+            return;
+        }
+
         if (ctrl && e.Key == Key.OemComma)
         {
             e.Handled = true;

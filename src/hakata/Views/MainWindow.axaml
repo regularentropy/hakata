@@ -65,6 +65,40 @@
               </Flyout>
             </Button.Flyout>
           </Button>
+          <c:IconButton x:Name="ShortcutsButton" Icon="KeyboardOutline" IconSize="16" Padding="6,2"
+                        ToolTip.Tip="Keyboard shortcuts" AutomationProperties.Name="Keyboard shortcuts">
+            <c:IconButton.Flyout>
+              <Flyout Placement="Bottom" VerticalOffset="5">
+                <StackPanel Width="290" Spacing="6">
+                  <TextBlock Classes="title" Text="Keyboard shortcuts"/>
+                  <Grid ColumnDefinitions="115,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto" RowSpacing="4">
+                    <TextBlock Grid.Row="0" Grid.Column="0" Classes="field" FontWeight="SemiBold" Text="Ctrl+Enter"/>
+                    <TextBlock Grid.Row="0" Grid.Column="1" Classes="small" Text="Translate"/>
+                    <TextBlock Grid.Row="1" Grid.Column="0" Classes="field" FontWeight="SemiBold" Text="Ctrl+K"/>
+                    <TextBlock Grid.Row="1" Grid.Column="1" Classes="small" Text="Focus source box"/>
+                    <TextBlock Grid.Row="2" Grid.Column="0" Classes="field" FontWeight="SemiBold" Text="Ctrl+N"/>
+                    <TextBlock Grid.Row="2" Grid.Column="1" Classes="small" Text="New translation"/>
+                    <TextBlock Grid.Row="3" Grid.Column="0" Classes="field" FontWeight="SemiBold" Text="Ctrl+Shift+V"/>
+                    <TextBlock Grid.Row="3" Grid.Column="1" Classes="small" Text="Paste into source"/>
+                    <TextBlock Grid.Row="4" Grid.Column="0" Classes="field" FontWeight="SemiBold" Text="Ctrl+Shift+C"/>
+                    <TextBlock Grid.Row="4" Grid.Column="1" Classes="small" Text="Copy translation"/>
+                    <TextBlock Grid.Row="5" Grid.Column="0" Classes="field" FontWeight="SemiBold" Text="Ctrl+Shift+S"/>
+                    <TextBlock Grid.Row="5" Grid.Column="1" Classes="small" Text="Swap languages"/>
+                    <TextBlock Grid.Row="6" Grid.Column="0" Classes="field" FontWeight="SemiBold" Text="Ctrl+B"/>
+                    <TextBlock Grid.Row="6" Grid.Column="1" Classes="small" Text="Toggle history sidebar"/>
+                    <TextBlock Grid.Row="7" Grid.Column="0" Classes="field" FontWeight="SemiBold" Text="Ctrl+1…9"/>
+                    <TextBlock Grid.Row="7" Grid.Column="1" Classes="small" Text="Select preset 1–9"/>
+                    <TextBlock Grid.Row="8" Grid.Column="0" Classes="field" FontWeight="SemiBold" Text="Ctrl+P"/>
+                    <TextBlock Grid.Row="8" Grid.Column="1" Classes="small" Text="Next preset"/>
+                    <TextBlock Grid.Row="9" Grid.Column="0" Classes="field" FontWeight="SemiBold" Text="Ctrl+,"/>
+                    <TextBlock Grid.Row="9" Grid.Column="1" Classes="small" Text="Settings"/>
+                    <TextBlock Grid.Row="10" Grid.Column="0" Classes="field" FontWeight="SemiBold" Text="Esc"/>
+                    <TextBlock Grid.Row="10" Grid.Column="1" Classes="small" Text="Cancel run or recording"/>
+                  </Grid>
+                </StackPanel>
+              </Flyout>
+            </c:IconButton.Flyout>
+          </c:IconButton>
           <c:IconButton x:Name="ThemeButton" Icon="{Binding Chrome.ThemeIcon}" IconSize="16" Padding="6,2"
                         Command="{Binding Chrome.ToggleThemeCommand}" ToolTip.Tip="Appearance: light → dark → follow the OS"
                         AutomationProperties.Name="Appearance"/>
@@ -189,7 +223,8 @@
       </Border>
 
       <!-- gutter between the sidebar and the work area; same pattern as the input/output splitter below -->
-      <GridSplitter x:Name="SidebarSplitter" Grid.Column="1" Width="5" ResizeDirection="Columns" Background="Transparent"
+      <GridSplitter x:Name="SidebarSplitter" Grid.Column="1" Width="5" ResizeDirection="Columns"
+                    Classes="paneSplitter"
                     IsVisible="{Binding Chrome.SidebarVisible}"
                     ToolTip.Tip="Drag to resize the history sidebar"/>
 
@@ -252,6 +287,18 @@
           <ToggleButton x:Name="OptionsToggle" Content="More options" Classes="disclosure"
                         IsChecked="{Binding Chrome.OptionsVisible, Mode=TwoWay}" Padding="8,4"
                         Margin="14,0,0,0" ToolTip.Tip="Formality, complexity, style, gender of speaker and addressee, context"/>
+          <StackPanel IsVisible="{Binding !Chrome.OptionsVisible}" VerticalAlignment="Center">
+            <Border x:Name="PresetChip" Classes="pill" Background="{DynamicResource ChipBg}"
+                    IsVisible="{Binding Presets.HasPreset}" VerticalAlignment="Center"
+                    ToolTip.Tip="Active preset (Ctrl+1…9 to switch, Ctrl+P for next)">
+              <StackPanel Orientation="Horizontal" Spacing="4">
+                <mi:MaterialIcon Kind="BookmarkOutline" IconSize="12" Foreground="{DynamicResource TextMuted}"/>
+                <TextBlock Classes="chip" Text="{Binding Presets.SelectedPreset.Name}" Foreground="{DynamicResource TextMain}"/>
+                <TextBlock Classes="chip" Text="· modified" Foreground="{DynamicResource TextMuted}"
+                           IsVisible="{Binding Presets.IsModified}"/>
+              </StackPanel>
+            </Border>
+          </StackPanel>
         </WrapPanel>
         </StackPanel>
 
@@ -392,8 +439,7 @@
         <!-- input | output: two cards on the grey work area, the gutter between them is the splitter -->
         <Grid Grid.Row="2" ColumnDefinitions="*,12,*" Background="{DynamicResource WorkBg}">
           <!-- MinWidth stops the splitter from crushing a pane past its toolbar's last wrap row -->
-          <Border Grid.Column="0" MinWidth="170" Background="{DynamicResource PageBg}"
-                  BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="10"
+          <Border Grid.Column="0" MinWidth="170" Classes="paneCard"
                   Margin="10,8,0,10">
             <Grid RowDefinitions="Auto,*">
             <!-- pane header: the label owns the left edge, the actions sit in one fixed row on the right,
@@ -441,13 +487,12 @@
             </Grid>
           </Border>
 
-          <GridSplitter Grid.Column="1" ResizeDirection="Columns" Background="Transparent"
+          <GridSplitter Grid.Column="1" ResizeDirection="Columns" Classes="paneSplitter"
                         ToolTip.Tip="Drag to resize the panes"/>
 
-          <Border Grid.Column="2" MinWidth="170" Background="{DynamicResource PageBg}"
-                  BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="10"
+          <Border Grid.Column="2" MinWidth="170" Classes="paneCard"
                   Margin="0,8,10,10">
-            <Grid RowDefinitions="Auto,*">
+            <Grid RowDefinitions="Auto,Auto,*">
             <Border Classes="paneHead">
             <Grid ColumnDefinitions="Auto,*">
               <TextBlock Classes="paneTitle" Text="Translation" VerticalAlignment="Center"
@@ -482,7 +527,18 @@
               </WrapPanel>
             </Grid>
             </Border>
-            <ScrollViewer x:Name="OutputScroll" Grid.Row="1">
+            <Border x:Name="StaleBanner" Grid.Row="1" IsVisible="{Binding IsStale}"
+                    Background="{DynamicResource ChipBg}" BorderBrush="{DynamicResource LineSoft}"
+                    BorderThickness="0,0,0,1" Padding="12,5">
+              <Grid ColumnDefinitions="*,Auto" IsVisible="{Binding NotBusy}">
+                <TextBlock Classes="field" Text="Outdated — source or options changed" VerticalAlignment="Center"
+                           Foreground="{DynamicResource Warn}"/>
+                <Button Grid.Column="1" Content="Update" Command="{Binding TranslateCommand}"
+                        IsEnabled="{Binding HasProvider}" Padding="8,2" FontSize="11" MinHeight="0"
+                        ToolTip.Tip="Translate again (Ctrl+Enter)"/>
+              </Grid>
+            </Border>
+            <ScrollViewer x:Name="OutputScroll" Grid.Row="2">
               <StackPanel Classes.stale="{Binding IsStale}" Margin="12,10,12,12" Spacing="12">
                 <Grid>
                   <TextBox x:Name="OutputBox" Classes="bare body" Text="{Binding OutputText, Mode=OneWay}" AcceptsReturn="True"
@@ -558,9 +614,20 @@
                             <ItemsControl ItemsSource="{Binding Alternatives}">
                               <ItemsControl.ItemTemplate>
                                 <DataTemplate x:DataType="models:Alternative">
-                                  <TextBlock Classes="small" TextWrapping="Wrap" Margin="0,1"
-                                             Text="{Binding Text}" Foreground="{DynamicResource TextMain}"
-                                             ToolTip.Tip="{Binding Explanation}"/>
+                                  <Border Background="{DynamicResource ChipBg}" CornerRadius="6" Padding="8,5" Margin="0,2">
+                                    <Grid ColumnDefinitions="*,Auto">
+                                      <StackPanel Spacing="2">
+                                        <TextBlock Classes="small" FontWeight="SemiBold" TextWrapping="Wrap"
+                                                   Text="{Binding Text}" Foreground="{DynamicResource TextMain}"/>
+                                        <TextBlock Classes="field" TextWrapping="Wrap"
+                                                   Text="{Binding Explanation}" IsVisible="{Binding HasExplanation}"/>
+                                      </StackPanel>
+                                      <c:IconButton Grid.Column="1" Icon="ContentCopy" Padding="6,2" Margin="6,0,0,0"
+                                                    VerticalAlignment="Top" Click="OnCopyAlternative"
+                                                    ToolTip.Tip="Copy this variant to the clipboard"
+                                                    AutomationProperties.Name="Copy this variant"/>
+                                    </Grid>
+                                  </Border>
                                 </DataTemplate>
                               </ItemsControl.ItemTemplate>
                             </ItemsControl>
