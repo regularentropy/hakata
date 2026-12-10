@@ -5,6 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Hakata.Infrastructure;
 using Hakata.Models;
+using Velopack;
 
 namespace Hakata;
 
@@ -45,6 +46,10 @@ class Program
     [STAThread]
     public static int Main(string[] args)
     {
+        // Velopack handles its install/uninstall/update hooks here and may exit the process;
+        // it must run before anything else touches disk or the single-instance guard.
+        VelopackApp.Build().Run();
+
         // The base dir (HAKATA_HOME when set, else %AppData%/hakata) is the structural
         // root — pointer file plus profiles/ only; every profile, "default" included, lives in
         // <base>/profiles/<name>. With HAKATA_HOME set the app keeps dir mode: the env path

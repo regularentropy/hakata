@@ -58,7 +58,16 @@
       <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
         <Button Content="Later" Classes="dialogAction" IsCancel="True" Click="CloseButton_OnClick"
                 AutomationProperties.Name="Close without updating"/>
+        <Button Classes="dialogPrimary" IsDefault="True" Command="{Binding InstallUpdateCommand}"
+                IsVisible="{Binding CanInstall}" IsEnabled="{Binding !Installing}"
+                AutomationProperties.Name="Install update and restart">
+          <StackPanel Orientation="Horizontal" Spacing="6">
+            <mi:MaterialIcon Kind="Download" IconSize="14"/>
+            <TextBlock Text="Install and restart"/>
+          </StackPanel>
+        </Button>
         <Button Classes="dialogPrimary" IsDefault="True" Command="{Binding OpenUpdateLinkCommand}"
+                IsVisible="{Binding CannotInstall}"
                 AutomationProperties.Name="Open release page">
           <StackPanel Orientation="Horizontal" Spacing="6">
             <mi:MaterialIcon Kind="OpenInNew" IconSize="14"/>

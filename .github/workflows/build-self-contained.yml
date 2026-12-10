@@ -1,6 +1,8 @@
 name: Build Self-Contained
 on:
   workflow_dispatch:
+permissions:
+  contents: write # gh release create/upload
 jobs:
   build-windows:
     runs-on: windows-latest
@@ -17,6 +19,83 @@ jobs:
         run: dotnet build hakata.sln --configuration Release --no-restore
       - name: Publish
         run: dotnet publish src/hakata/hakata.csproj --configuration Release --output ./publish/win-x64 --runtime win-x64 --self-contained true --no-restore -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
+      - name: Read package version
+        id: version
+        shell: pwsh
+        run: |
+          $v = dotnet msbuild src/hakata/hakata.csproj -getProperty:Version
+          echo "VERSION=$v" >> $env:GITHUB_OUTPUT
+      # vpk packs the publish dir into full + delta nupkg and writes them, RELEASES,
+      # releases.win.json and Hakata-win-Setup.exe into ./Releases. Velopack itself verifies every
+      # package against the SHA-256 in RELEASES over HTTPS. Pinned to the library's version.
+      - name: Install vpk
+        run: dotnet tool install --global vpk --version 1.2.161
+      # Optional Authenticode (vars.CODE_SIGNING == 'true' plus the pfx secrets).
+      - name: Pack Velopack release
+        shell: pwsh
+        env:
+          CODE_SIGNING: ${{ vars.CODE_SIGNING }}
+          SIGNING_PFX: ${{ secrets.SIGNING_PFX }}
+          SIGNING_PFX_PASSWORD: ${{ secrets.SIGNING_PFX_PASSWORD }}
+        run: |
+          $env:PATH += ";" + (Join-Path $env:USERPROFILE ".dotnet\tools")
+          $signArgs = @()
+          $cert = $null
+          if ($env:CODE_SIGNING -eq 'true') {
+            $cert = Join-Path $env:TEMP "signing.pfx"
+            [IO.File]::WriteAllBytes($cert, [Convert]::FromBase64String($env:SIGNING_PFX))
+            $signArgs = @("--signParams", "/f `"$cert`" /p `"$($env:SIGNING_PFX_PASSWORD)`" /fd sha256 /td sha256 /tr http://timestamp.digicert.com")
+          }
+          try {
+            vpk pack --packId Hakata --packVersion ${{ steps.version.outputs.VERSION }} --packDir ./publish/win-x64 --mainExe hakata.exe --icon src/hakata/Assets/app.ico @signArgs
+            if ($LASTEXITCODE -ne 0) { throw "vpk pack failed" }
+          } finally {
+            if ($cert -and (Test-Path $cert)) { Remove-Item $cert -Force }
+          }
+      # Portable zip: the .portable marker makes Velopack's locator treat it as not installed
+      # (link-only updates); Update.exe is excluded for the same reason.
+      - name: Zip portable artifact
+        shell: pwsh
+        run: |
+          $zip = "./Hakata-${{ steps.version.outputs.VERSION }}-win-x64-portable.zip"
+          $marker = Join-Path ./publish/win-x64 ".portable"
+          New-Item -ItemType File -Path $marker -Force | Out-Null
+          try {
+            $items = Get-ChildItem ./publish/win-x64 | Where-Object { $_.Name -ne 'Update.exe' -and $_.Extension -ne '.pdb' }
+            Compress-Archive -Path $items.FullName -DestinationPath $zip -Force
+          } catch {
+            if (Test-Path $zip) { Remove-Item $zip -Force }
+            throw
+          } finally {
+            Remove-Item $marker -Force
+          }
+      - name: Generate SHA256SUMS.txt
+        shell: pwsh
+        run: |
+          $zip = "./Hakata-${{ steps.version.outputs.VERSION }}-win-x64-portable.zip"
+          $lines = Get-ChildItem ./Releases -File | ForEach-Object {
+            "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower())  $($_.Name)"
+          }
+          $lines += "$((Get-FileHash $zip -Algorithm SHA256).Hash.ToLower())  $(Split-Path $zip -Leaf)"
+          $lines | Set-Content -Path ./Releases/SHA256SUMS.txt -Encoding utf8
+      # Draft, not latest: notes are written by hand before publishing. Re-runs reuse the draft.
+      - name: Create GitHub Release draft
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $ver = "${{ steps.version.outputs.VERSION }}"
+          $tag = "v$ver"
+          $files = Get-ChildItem ./Releases -File | Where-Object { $_.Extension -eq '.nupkg' -or $_.Name -like '*-Setup.exe' -or $_.Name -eq 'RELEASES' -or $_.Name -eq 'SHA256SUMS.txt' -or $_.Name -like 'releases*.json' } | ForEach-Object { $_.FullName }
+          if (-not $files) { throw "vpk pack produced no release files in ./Releases" }
+          $zip = "./Hakata-$ver-win-x64-portable.zip"
+          if (-not (Test-Path $zip)) { throw "portable zip missing: $zip" }
+          $files += $zip
+          $existing = @(gh api "/repos/$env:GITHUB_REPOSITORY/releases?per_page=100" | ConvertFrom-Json | Where-Object { $_.tag_name -eq $tag })
+          if ($existing.Count -eq 0) {
+            gh api -X POST /repos/$env:GITHUB_REPOSITORY/releases -f tag_name=$tag -f name=$tag -F draft=true -f make_latest=false
+          }
+          gh release upload $tag $files --clobber
       - name: Upload artifact
         uses: actions/upload-artifact@v7
         with:
