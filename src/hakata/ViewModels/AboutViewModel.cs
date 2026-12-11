@@ -64,10 +64,11 @@ public sealed partial class AboutViewModel : Observable
     {
         update = value;
         Notify(nameof(HasUpdate), nameof(UpdateSummary));
+        ShowDetailsCommand.NotifyCanExecuteChanged();
     }
 
     /// <summary>Reopens the update window for the release the last check found.</summary>
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(HasUpdate))]
     void ShowDetails() => UpdateFound?.Invoke(update!);
 
     [RelayCommand]

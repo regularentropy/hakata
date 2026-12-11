@@ -279,14 +279,45 @@ public sealed class SettingsService
         }
         // a preset deleted since the last save leaves a dangling id here: clear it
         settings.Options.Preset = settings.Options.ActivePreset?.Id ?? "";
-        // hand-edited json must not carry an undefined tier or absurd geometry into the run
+        // null strings in hand-edited json must not NRE consumers
+        settings.BasicModel ??= "";
+        settings.StandardModel ??= "";
+        settings.BestModel ??= "";
+        settings.BasicProvider ??= "";
+        settings.StandardProvider ??= "";
+        settings.BestProvider ??= "";
+        settings.SpeechProvider ??= "";
+        settings.SoundProvider ??= "";
+        settings.SpeechModel ??= "";
+        settings.SpeechUrl ??= "";
+        settings.SoundModel ??= "";
+        settings.SoundVoice ??= "";
+        settings.SoundUrl ??= "";
+        settings.ReasoningEffort ??= "";
+        settings.BasicEffort ??= "";
+        settings.StandardEffort ??= "";
+        settings.BestEffort ??= "";
+        settings.IgnoredUpdateTag ??= "";
+        if (string.IsNullOrWhiteSpace(settings.SourceLang)) settings.SourceLang = "auto";
+        if (string.IsNullOrWhiteSpace(settings.TargetLang)) settings.TargetLang = "en";
+        // hand-edited json must not carry an undefined tier/theme or absurd geometry/prices into the run
         if (!Enum.IsDefined(settings.Tier)) settings.Tier = QualityTier.Standard;
+        if (!Enum.IsDefined(settings.Theme)) settings.Theme = ThemeMode.System;
+        settings.InputPricePerMTok = SanitizePrice(settings.InputPricePerMTok);
+        settings.OutputPricePerMTok = SanitizePrice(settings.OutputPricePerMTok);
+        settings.SpeechPricePerMinute = SanitizePrice(settings.SpeechPricePerMinute);
+        settings.SoundPricePerMChars = SanitizePrice(settings.SoundPricePerMChars);
+        settings.SoundCacheEntries = Math.Max(0, settings.SoundCacheEntries);
+        settings.TransliterationMaxChars = Math.Max(0, settings.TransliterationMaxChars);
         if (!double.IsFinite(settings.SidebarWidth)) settings.SidebarWidth = AppSettings.DefaultSidebarWidth;
         settings.SidebarWidth = Math.Clamp(settings.SidebarWidth, AppSettings.MinSidebarWidth, AppSettings.MaxSidebarWidth);
         if (!double.IsFinite(settings.WindowWidth) || settings.WindowWidth <= 0) settings.WindowWidth = 1040;
         if (!double.IsFinite(settings.WindowHeight) || settings.WindowHeight <= 0) settings.WindowHeight = 700;
         settings.SettingsTab = Math.Clamp(settings.SettingsTab, 0, AppSettings.SettingsTabCount - 1);
     }
+
+    static double SanitizePrice(double value) =>
+        double.IsFinite(value) && value > 0 ? Math.Min(value, 1_000_000_000d) : 0;
 
     /// <summary>A first start seeds four deletable presets so the picker is not empty; they are ordinary
     /// presets and land in settings.json on the first save like anything else. A file that exists — even

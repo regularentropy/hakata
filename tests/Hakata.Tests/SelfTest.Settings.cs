@@ -569,24 +569,19 @@ public partial class SelfTest
             applySvc.Settings.Options.Presets.Add(formal);
             var applyVm = new PresetsViewModel(applySvc);
             applyVm.SelectedPreset = formal;
-            using (var applyDoc = JsonDocument.Parse(File.ReadAllText(AppSettings.FilePath)))
-            {
-                var appliedOptions = applyDoc.RootElement.GetProperty("Options");
-                Assert.True(appliedOptions.GetProperty("Formality").GetString() == "formal"
-                      && appliedOptions.GetProperty("Preset").GetString() == formal.Id,
-                    "presets: applying a preset saves the option bundle and its id to settings.json immediately");
-            }
+            var appliedSettings = SettingsService.Load();
+            Assert.True(appliedSettings.Options.Formality == Formality.Formal
+                  && appliedSettings.Options.Preset == formal.Id,
+                "presets: applying a preset saves the option bundle and its id to settings.json immediately");
 
             // the context box writes through the same path
             var contextSvc = new SettingsService(new AppSettings());
             contextSvc.Save();
             var contextVm = new PresetsViewModel(contextSvc);
             contextVm.Context = "a museum placard";
-            using (var contextDoc = JsonDocument.Parse(File.ReadAllText(AppSettings.FilePath)))
-            {
-                Assert.True(contextDoc.RootElement.GetProperty("Options").GetProperty("Context").GetString() == "a museum placard",
-                    "presets: a context edit is saved to settings.json immediately");
-            }
+            var contextSettings = SettingsService.Load();
+            Assert.True(contextSettings.Options.Context == "a museum placard",
+                "presets: a context edit is saved to settings.json immediately");
 
             // a nameless import entry is skipped instead of landing as a blank row
             var importVm = new PresetsViewModel(new SettingsService(new AppSettings()));
@@ -1229,7 +1224,7 @@ public partial class SelfTest
         usage.InputPrice = 7;
         Assert.True(raised.Contains(nameof(UsageViewModel.InputPrice)) && svc.Settings.InputPricePerMTok == 7,
             "prices: a footer edit applies to the settings and notifies the binding");
-        Assert.True(File.Exists(AppSettings.FilePath) && File.ReadAllText(AppSettings.FilePath).Contains("\"InputPricePerMTok\": 7"),
+        Assert.True(File.Exists(AppSettings.FilePath) && SettingsService.Load().InputPricePerMTok == 7,
             "#0068: the footer price edit is saved to settings.json, not just held in memory");
 
         raised.Clear();
@@ -1277,13 +1272,12 @@ public partial class SelfTest
             chrome.SelectBestTierCommand.Execute(null);
             chrome.ToggleSidebarCommand.Execute(null);
 
-            using var doc = JsonDocument.Parse(File.ReadAllText(AppSettings.FilePath));
-            var root = doc.RootElement;
-            Assert.True(root.GetProperty("Theme").GetString() == "light",
+            var saved = SettingsService.Load();
+            Assert.True(saved.Theme == ThemeMode.Light,
                 "chrome: the theme toggle is saved to settings.json without a window close");
-            Assert.True(root.GetProperty("Tier").GetString() == "best",
+            Assert.True(saved.Tier == QualityTier.Best,
                 "chrome: a tier switch is saved to settings.json without a window close");
-            Assert.True(!root.GetProperty("SidebarVisible").GetBoolean() && failuresSeen.Count == 0,
+            Assert.True(!saved.SidebarVisible && failuresSeen.Count == 0,
                 "chrome: the sidebar toggle is saved and no save error was reported");
 
             // the tone pills and the gender combos go through the same one write path, so they are on
@@ -1292,12 +1286,11 @@ public partial class SelfTest
             chrome.SetStyleCommand.Execute("2"); // the creative pill
             chrome.SpeakerIndex = (int)Gender.Female;
             chrome.AddresseeIndex = (int)Gender.Male;
-            using var doc2 = JsonDocument.Parse(File.ReadAllText(AppSettings.FilePath));
-            var options = doc2.RootElement.GetProperty("Options");
-            Assert.True(options.GetProperty("Formality").GetString() == "formal"
-                  && options.GetProperty("Style").GetString() == "creative"
-                  && options.GetProperty("SpeakerGender").GetString() == "female"
-                  && options.GetProperty("AddresseeGender").GetString() == "male"
+            var saved2 = SettingsService.Load();
+            Assert.True(saved2.Options.Formality == Formality.Formal
+                  && saved2.Options.Style == Style.Creative
+                  && saved2.Options.SpeakerGender == Gender.Female
+                  && saved2.Options.AddresseeGender == Gender.Male
                   && failuresSeen.Count == 0,
                 "chrome: a tone pill or gender change is saved to settings.json immediately, without a window close");
         });
@@ -2353,6 +2346,56 @@ public partial class SelfTest
                 $"list widths: w0={w0}, w15={w15}, w25={w25}, w39={w39}; popup widths: pw0={pw0}, pw15={pw15}, pw25={pw25}, pw39={pw39}");
         }
         finally { window.Close(); }
+    }
+
+    [Fact]
+    public void PartialBaseUrlDoesNotThrowInHints() => WithTempHome(_ =>
+    {
+        var vm = new SettingsViewModel(new SettingsService(new AppSettings()));
+        vm.Providers.Rows[0].BaseUrl = "http";
+        Assert.Contains("/audio/transcriptions", vm.SpeechUrlHint);
+        Assert.Contains("/audio/speech", vm.SoundUrlHint);
+
+        vm.Providers.Rows[0].BaseUrl = "not a url";
+        Assert.Contains("/audio/transcriptions", vm.SpeechUrlHint);
+        Assert.Contains("/audio/speech", vm.SoundUrlHint);
+    });
+
+    [Fact]
+    public void SettingsNormalizeHandlesNullsAndExtremeNumbers()
+    {
+        var json = """
+        {
+          "SourceLang": null,
+          "TargetLang": "",
+          "BasicModel": null,
+          "InputPricePerMTok": -5,
+          "OutputPricePerMTok": 1e30,
+          "SpeechPricePerMinute": 1e30,
+          "SoundPricePerMChars": -1,
+          "SoundCacheEntries": -10,
+          "TransliterationMaxChars": -20
+        }
+        """;
+        var settings = JsonSerializer.Deserialize<AppSettings>(json, AppJson.Options)!;
+        SettingsService.Normalize(settings);
+
+        Assert.Equal("auto", settings.SourceLang);
+        Assert.Equal("en", settings.TargetLang);
+        Assert.Equal("", settings.BasicModel);
+        Assert.Equal(0, settings.InputPricePerMTok);
+        Assert.True(settings.OutputPricePerMTok <= 1_000_000_000d);
+        Assert.True(settings.SpeechPricePerMinute <= 1_000_000_000d);
+        Assert.Equal(0, settings.SoundPricePerMChars);
+        Assert.Equal(0, settings.SoundCacheEntries);
+        Assert.Equal(0, settings.TransliterationMaxChars);
+
+        var svc = new SettingsService(settings);
+        var settingsVm = new SettingsViewModel(svc);
+        var usageVm = new UsageViewModel(svc, new EmptyCatalog());
+        Assert.True(settingsVm.SpeechPricePerMinute >= 0);
+        Assert.True(usageVm.OutputPrice >= 0);
+        usageVm.Dispose();
     }
 
     sealed class StubUpdates(UpdateResponse? result) : IUpdateService

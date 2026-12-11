@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -18,6 +19,7 @@ public sealed partial class TranslateViewModel : Observable, IDisposable
     readonly SettingsService settingsService;
     readonly TranslationCoordinator coordinator;
     int run;
+    bool disposed;
     /// <summary>The run whose result the panes currently show. History restore bumps it, so an in-flight
     /// run keeps going but stops repainting the panes; its result still lands in the history list.</summary>
     int shown;
@@ -422,7 +424,7 @@ public sealed partial class TranslateViewModel : Observable, IDisposable
             var outcome = await coordinator.TranslateAsync(text, from, to, Chrome.Tier,
                 soFar => { streamed = soFar; if (myRun == shown) OutputText = soFar; },
                 iso => { if (myRun == shown) Detected = $"Detected ({LanguageNames.Label(iso)})"; });
-            if (myRun != run) return; // a clear superseded this run; its result belongs to nobody
+            if (disposed || myRun != run) return; // a clear or profile swap superseded this run; its result belongs to nobody
             History.Refresh(); // the finished entry lands in the list even if the user moved on
             if (myRun != shown) return; // the panes show another entry now — leave them alone
             History.Current = outcome.Entry;
@@ -438,7 +440,7 @@ public sealed partial class TranslateViewModel : Observable, IDisposable
         }
         catch (OperationCanceledException)
         {
-            if (myRun != run) return;
+            if (disposed || myRun != run) return;
             var usage = new TokenUsage(TokenUsage.Estimate(text), TokenUsage.Estimate(streamed), Estimated: true);
             if (streamed.Trim().Length > 0)
             {
@@ -461,7 +463,7 @@ public sealed partial class TranslateViewModel : Observable, IDisposable
         }
         catch (Exception ex)
         {
-            if (myRun != run) return; // a superseded run's failure belongs to nobody
+            if (disposed || myRun != run) return; // a superseded run's failure belongs to nobody
             if (myRun != shown) return; // the panes show another entry; its failure is not theirs to show
             // a status line that names the fix; the raw provider detail stays on the tooltip
             Status = ProviderErrors.StatusMessage(ex, "Translation", settings.Route(Chrome.Tier).BaseUrl);
@@ -484,6 +486,7 @@ public sealed partial class TranslateViewModel : Observable, IDisposable
         {
             TokenUsage? usage = null;
             var (translitSource, translitTarget) = await coordinator.TransliterationAsync(source, output, from, to, u => usage = u);
+            if (disposed) return;
             // the request was paid even when a newer run has superseded this one
             AddUsage(entry, usage ?? TokenUsage.EstimatedFor(source, output));
             if (myRun != shown) return; // the panes show another entry; its transliteration is not theirs to show
@@ -517,6 +520,7 @@ public sealed partial class TranslateViewModel : Observable, IDisposable
         try
         {
             var (description, items) = await BilledAsync(entry, source, output, u => coordinator.AlternativesAsync(source, output, from, to, u));
+            if (disposed) return;
             if (settings.SaveExtras) History.SaveAlternatives(entry, description, items);
             if (!ReferenceEquals(entry, History.Current)) return; // the panes show another entry now
             AlternativesDescription = description;
@@ -526,11 +530,11 @@ public sealed partial class TranslateViewModel : Observable, IDisposable
         }
         catch (OperationCanceledException)
         {
-            if (ReferenceEquals(entry, History.Current)) Status = "Alternatives cancelled";
+            if (!disposed && ReferenceEquals(entry, History.Current)) Status = "Alternatives cancelled";
         }
         catch (Exception ex)
         {
-            if (!ReferenceEquals(entry, History.Current)) return;
+            if (disposed || !ReferenceEquals(entry, History.Current)) return;
             AlternativesFailed = true;
             AlternativesDescription = ProviderErrors.StatusMessage(ex, "Alternatives", settings.Route(Chrome.Tier).BaseUrl);
             Status = "Alternatives failed";
@@ -560,6 +564,7 @@ public sealed partial class TranslateViewModel : Observable, IDisposable
         try
         {
             var insights = await BilledAsync(entry, source, output, u => coordinator.InsightsAsync(source, output, from, to, u));
+            if (disposed) return;
             if (settings.SaveExtras) History.SaveInsights(entry, insights);
             if (!ReferenceEquals(entry, History.Current)) return; // the panes show another entry now
             InsightsDescription = "";
@@ -569,7 +574,7 @@ public sealed partial class TranslateViewModel : Observable, IDisposable
         }
         catch (OperationCanceledException)
         {
-            if (ReferenceEquals(entry, History.Current))
+            if (!disposed && ReferenceEquals(entry, History.Current))
             {
                 InsightsDescription = "";
                 InsightsVisible = false;
@@ -578,7 +583,7 @@ public sealed partial class TranslateViewModel : Observable, IDisposable
         }
         catch (Exception ex)
         {
-            if (!ReferenceEquals(entry, History.Current)) return;
+            if (disposed || !ReferenceEquals(entry, History.Current)) return;
             InsightsFailed = true;
             InsightsDescription = ProviderErrors.StatusMessage(ex, "Word insights", settings.Route(Chrome.Tier).BaseUrl);
             Status = "Word insights failed";
@@ -604,7 +609,7 @@ public sealed partial class TranslateViewModel : Observable, IDisposable
     {
         TokenUsage? usage = null;
         var result = await call(u => usage = u);
-        AddUsage(entry, usage ?? TokenUsage.EstimatedFor(source, output));
+        if (!disposed) AddUsage(entry, usage ?? TokenUsage.EstimatedFor(source, output));
         return result;
     }
 
@@ -684,6 +689,13 @@ public sealed partial class TranslateViewModel : Observable, IDisposable
     /// <summary>The DI graph disposes this on a profile swap; the child VMs hold subscriptions to shared services.</summary>
     public void Dispose()
     {
+        disposed = true;
+        var prevCopyCts = Interlocked.Exchange(ref copyStatusCts, null);
+        if (prevCopyCts is not null)
+        {
+            try { prevCopyCts.Cancel(); } catch (ObjectDisposedException) { }
+            prevCopyCts.Dispose();
+        }
         Speak.Dispose();
         Usage.Dispose();
     }

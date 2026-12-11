@@ -1907,4 +1907,113 @@ public partial class SelfTest
             try { Directory.Delete(dir, recursive: true); } catch { }
         }
     }
+
+    sealed class JsonStubHandler(Func<HttpRequestMessage, HttpResponseMessage> respond) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            Task.FromResult(respond(request));
+    }
+
+    [Fact]
+    public async Task MalformedProviderJsonThrowsHttpRequestException()
+    {
+        var settings = new AppSettings
+        {
+            Providers = [new ProviderConfig { Name = "p", BaseUrl = "https://example.test/v1", Model = "m" }],
+        };
+
+        foreach (var badBody in new[]
+                 {
+                     "null",
+                     "[]",
+                     "{\"choices\":null}",
+                     "{\"choices\":[null]}",
+                     "{\"choices\":[{\"message\":null}]}",
+                 })
+        {
+            using var http = new HttpClient(new JsonStubHandler(_ =>
+                new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(badBody, Encoding.UTF8, "application/json"),
+                }));
+            var provider = new OpenAiCompatibleProvider(http, settings);
+            await Assert.ThrowsAsync<HttpRequestException>(() => provider.DetectAsync("hello", CancellationToken.None));
+        }
+
+        // "usage": null on an otherwise valid 200 answer must not throw InvalidOperationException
+        using var okHttp = new HttpClient(new JsonStubHandler(_ =>
+            new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("{\"choices\":[{\"message\":{\"content\":\"{\\\"iso\\\":\\\"fr\\\"}\"}}],\"usage\":null}",
+                    Encoding.UTF8, "application/json"),
+            }));
+        var okProvider = new OpenAiCompatibleProvider(okHttp, settings);
+        TokenUsage? seenUsage = null;
+        var iso = await okProvider.DetectAsync("bonjour", CancellationToken.None, u => seenUsage = u);
+        Assert.Equal("fr", iso);
+        Assert.NotNull(seenUsage);
+        Assert.True(seenUsage!.Estimated);
+    }
+
+    sealed class SlowSpeechProvider(TaskCompletionSource started, TaskCompletionSource release) : ISpeechProvider
+    {
+        public Task<string> TranscribeAsync(byte[] wav, CancellationToken ct, Action<double>? onCost = null) =>
+            Task.FromResult("");
+
+        public async Task<(byte[] Audio, string MimeType, double Cost)> SpeakAsync(string text, CancellationToken ct)
+        {
+            started.TrySetResult();
+            await release.Task;
+            return ([1, 2, 3], "audio/mpeg", 0);
+        }
+    }
+
+    [Fact]
+    public async Task CancelledSpeakRenderDoesNotPlayAudio()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "hakata-test-" + Guid.NewGuid().ToString("n"));
+        try
+        {
+            Directory.CreateDirectory(dir);
+            var settings = new AppSettings { CacheSound = false };
+            var history = new History(dir);
+            var player = new FakePlayer();
+            var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var speech = new SlowSpeechProvider(started, release);
+            var coordinator = new TranslationCoordinator(new BlockingStub(), settings, history);
+            using var speak = new SpeakViewModel(speech, settings, player, history, () => null, () => "hello",
+                _ => { }, _ => { }, (_, _) => { }, coordinator);
+
+            var runTask = speak.ToggleCommand.ExecuteAsync(null);
+            await started.Task;
+            await speak.ToggleCommand.ExecuteAsync(null); // second press = Stop
+            release.TrySetResult(); // provider ignores ct and returns audio anyway
+            await runTask;
+
+            Assert.Null(player.LastClip);
+            Assert.False(speak.IsSpeaking);
+        }
+        finally
+        {
+            try { Directory.Delete(dir, recursive: true); } catch { }
+        }
+    }
+
+    [Fact]
+    public void DisposedHistoryDoesNotThrowOnLateSave()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "hakata-test-" + Guid.NewGuid().ToString("n"));
+        try
+        {
+            Directory.CreateDirectory(dir);
+            var history = new History(dir);
+            history.Dispose();
+            history.Add(new HistoryEntry { Source = "hi", Output = "hallo" });
+        }
+        finally
+        {
+            try { Directory.Delete(dir, recursive: true); } catch { }
+        }
+    }
 }

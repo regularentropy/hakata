@@ -217,10 +217,21 @@ public partial class ProfilesPage : UserControl
         if (row.IsRunning && history?.DataKey is { } activeKey) return activeKey;
         if (owner is null) return null;
         var keyPath = HistoryCrypto.KeyPath(row.Dir);
-        var current = await PasswordWindow.PromptUnlockAsync(owner,
-            pw => HistoryCrypto.UnwrapPassword(StoreFile.ReadAllTextCapped(keyPath, StoreFile.MaxStoreBytes), pw) is not null);
-        if (current is null) return null;
-        return HistoryCrypto.UnwrapPassword(StoreFile.ReadAllTextCapped(keyPath, StoreFile.MaxStoreBytes), current);
+        byte[]? dek = null;
+        var current = await PasswordWindow.PromptUnlockAsync(owner, pw =>
+        {
+            try
+            {
+                var header = StoreFile.ReadAllTextCapped(keyPath, StoreFile.MaxStoreBytes);
+                dek = HistoryCrypto.UnwrapPassword(header, pw);
+                return dek is not null;
+            }
+            catch (System.Exception)
+            {
+                return false;
+            }
+        });
+        return current is null ? null : dek;
     }
 
     static void WriteKeyFile(string keyPath, byte[] bytes)

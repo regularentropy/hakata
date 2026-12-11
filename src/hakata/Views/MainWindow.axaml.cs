@@ -33,6 +33,8 @@ public partial class MainWindow : Window, TranslateViewModel.IKeyboardHost
     readonly DispatcherTimer recordingTimer;
     readonly double sidebarMinWidth;
     readonly double sidebarMaxWidth;
+    bool closed;
+    bool settingsOpen;
     internal TranslateViewModel ViewModel { get; }
     internal TextBox NewPresetBox => OptionsBarView.PresetNameInput;
 
@@ -82,7 +84,7 @@ public partial class MainWindow : Window, TranslateViewModel.IKeyboardHost
             RestorePosition();
             WorkspaceView.FocusInput();
             if (!settingsService.Settings.HasProvider)
-                Dispatcher.UIThread.Post(() => _ = OpenSettingsAsync(), DispatcherPriority.Background);
+                Dispatcher.UIThread.Post(() => _ = SafeUi.Guard(() => OpenSettingsAsync()), DispatcherPriority.Background);
         };
         Closing += (_, _) =>
         {
@@ -127,7 +129,7 @@ public partial class MainWindow : Window, TranslateViewModel.IKeyboardHost
                 RestartDisarmTimer();
         };
 
-        Closed += (_, _) => { agoTimer.Stop(); disarmTimer.Stop(); recordingTimer.Stop(); };
+        Closed += (_, _) => { closed = true; agoTimer.Stop(); disarmTimer.Stop(); recordingTimer.Stop(); };
     }
 
     void RestartDisarmTimer()
@@ -212,13 +214,25 @@ public partial class MainWindow : Window, TranslateViewModel.IKeyboardHost
 
     async Task OpenSettingsAsync(int? tab = null)
     {
-        var window = services.GetRequiredService<SettingsWindow>();
-        if (tab is { } t && window.DataContext is SettingsViewModel vm) vm.SettingsTab = t;
-        await window.ShowDialog(this);
-        ViewModel.Chrome.SyncTheme();
-        ViewModel.Chrome.SidebarWidth = settingsService.Settings.SidebarWidth;
-        ViewModel.RefreshProviderLabel();
-        ViewModel.Presets.Reload();
+        if (closed || settingsOpen) return;
+        settingsOpen = true;
+        try
+        {
+            var window = services.GetRequiredService<SettingsWindow>();
+            if (tab is { } t && window.DataContext is SettingsViewModel vm) vm.SettingsTab = t;
+            await window.ShowDialog(this);
+            // A hot profile swap closes this window while Settings is open; never re-apply the old
+            // profile's theme over the newly active window's theme.
+            if (closed) return;
+            ViewModel.Chrome.SyncTheme();
+            ViewModel.Chrome.SidebarWidth = settingsService.Settings.SidebarWidth;
+            ViewModel.RefreshProviderLabel();
+            ViewModel.Presets.Reload();
+        }
+        finally
+        {
+            settingsOpen = false;
+        }
     }
 
     /// <summary>One MB of text is plenty for the source box (it warns past 20 000 chars); a bigger file is refused, not loaded.</summary>
@@ -235,18 +249,21 @@ public partial class MainWindow : Window, TranslateViewModel.IKeyboardHost
 
     async void OnDrop(object? sender, DragEventArgs e)
     {
-        if (e.DataTransfer is not { } data) return;
-        if (data.TryGetText() is { Length: > 0 } text)
+        await SafeUi.Guard(async () =>
         {
-            ViewModel.InputText = text;
-            WorkspaceView.FocusInput();
-        }
-        else if (data.TryGetFiles() is { Length: > 0 } files)
-        {
-            await SafeUi.Guard(() => LoadDroppedFileAsync(files[0]));
-        }
-        else return;
-        e.Handled = true;
+            if (e.DataTransfer is not { } data) return;
+            if (data.TryGetText() is { Length: > 0 } text)
+            {
+                ViewModel.InputText = text;
+                WorkspaceView.FocusInput();
+            }
+            else if (data.TryGetFiles() is { Length: > 0 } files)
+            {
+                await LoadDroppedFileAsync(files[0]);
+            }
+            else return;
+            e.Handled = true;
+        });
     }
 
     async Task LoadDroppedFileAsync(IStorageItem item)

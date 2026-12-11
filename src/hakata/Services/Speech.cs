@@ -6,6 +6,7 @@ using System.Threading;
 using NAudio.Wave;
 using NAudio.Wave.Alsa;
 using NAudio.SoundFile;
+using Hakata.Infrastructure;
 using Hakata.Models;
 
 namespace Hakata.Services;
@@ -34,6 +35,7 @@ public sealed class MicrophoneRecorder : IAudioRecorder
 
     IWaveIn? device;
     MemoryStream? pcm;
+    bool recording;
     readonly object bufferLock = new(); // NAudio's DataAvailable thread vs Stop()'s ToArray
 
     public bool IsRecording => device is not null;
@@ -56,10 +58,12 @@ public sealed class MicrophoneRecorder : IAudioRecorder
         if (device is not null) return;
         var buffer = new MemoryStream();
         var mic = NewMic(new WaveFormat(SampleRate, Bits, Channels));
+        lock (bufferLock) recording = true;
         mic.DataAvailable += (_, e) =>
         {
             lock (bufferLock)
             {
+                if (!recording) return;
                 var room = MaxPcm - (int)buffer.Length;
                 if (room > 0) buffer.Write(e.Buffer, 0, Math.Min(e.BytesRecorded, room));
             }
@@ -70,6 +74,7 @@ public sealed class MicrophoneRecorder : IAudioRecorder
         }
         catch
         {
+            lock (bufferLock) recording = false;
             mic.Dispose();
             buffer.Dispose();
             throw; // no device or no permission: the caller reports it, nothing is left half open
@@ -87,9 +92,17 @@ public sealed class MicrophoneRecorder : IAudioRecorder
         if (mic is null || buffer is null) return Wav.FromPcm([], SampleRate, Channels, Bits);
 
         try { mic.StopRecording(); } catch (Exception) { /* already stopped by the OS */ }
+        byte[] audio;
+        // Stop callbacks from touching buffer before disposing it: a late audio thread callback
+        // waiting on bufferLock must see recording == false instead of hitting a disposed stream.
+        lock (bufferLock)
+        {
+            recording = false;
+            audio = buffer.ToArray();
+        }
         mic.Dispose();
-        using (buffer)
-        lock (bufferLock) return Wav.FromPcm(buffer.ToArray(), SampleRate, Channels, Bits);
+        buffer.Dispose();
+        return Wav.FromPcm(audio, SampleRate, Channels, Bits);
     }
 
     public void Dispose() => Stop();
@@ -139,6 +152,8 @@ public sealed class SpeechPlayer : ISpeechPlayer
         using var done = new ManualResetEventSlim();
         try
         {
+            Directory.CreateDirectory(dir);
+            StoreFile.RestrictDir(dir);
             // the clip is the user's text spoken aloud: created owner-only (0600 off Windows), never world-readable
             var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write };
             if (!OperatingSystem.IsWindows())

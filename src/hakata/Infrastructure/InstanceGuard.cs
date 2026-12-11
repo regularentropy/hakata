@@ -46,8 +46,9 @@ public sealed class InstanceGuard : IDisposable
 
     public void Release()
     {
+        ShowEvent = null;
         mutex?.Dispose(); mutex = null;
-        showEvent?.Dispose(); showEvent = null; ShowEvent = null;
+        showEvent?.Dispose(); showEvent = null;
         lockFile?.Dispose(); lockFile = null;
         CurrentDir = null;
     }

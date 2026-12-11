@@ -153,10 +153,14 @@ public partial class TranslateViewModel
             statusSettingsTabBeforeCopy = StatusSettingsTab;
         }
         Status = "Copied";
-        copyStatusCts?.Cancel();
-        var cts = new CancellationTokenSource();
-        copyStatusCts = cts;
-        _ = RestoreStatusAfterCopyAsync(cts.Token);
+        var nextCts = new CancellationTokenSource();
+        var prevCts = Interlocked.Exchange(ref copyStatusCts, nextCts);
+        if (prevCts is not null)
+        {
+            try { prevCts.Cancel(); } catch (ObjectDisposedException) { }
+            prevCts.Dispose();
+        }
+        _ = RestoreStatusAfterCopyAsync(nextCts.Token);
     }
 
     CancellationTokenSource? copyStatusCts;
@@ -169,7 +173,7 @@ public partial class TranslateViewModel
     {
         try { await Task.Delay(2000, token); }
         catch (OperationCanceledException) { return; }
-        if (Status == "Copied")
+        if (!disposed && Status == "Copied")
         {
             Status = statusBeforeCopy;
             IsError = isErrorBeforeCopy;

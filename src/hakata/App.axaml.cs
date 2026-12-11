@@ -44,8 +44,10 @@ public partial class App : Application
 
     public override async void OnFrameworkInitializationCompleted()
     {
-        if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
+        try
         {
+            if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
+            {
             // The unlock dialog and the profile picker are the windows before MainWindow exists, so shut down on main-window close, not last-window close.
             desktop.ShutdownMode = ShutdownMode.OnMainWindowClose;
             // a second launch lands here when the active profile is already running elsewhere: show the
@@ -163,8 +165,15 @@ public partial class App : Application
             if (!mainWindow.IsVisible) mainWindow.Show();
             if (pendingRaise) { pendingRaise = false; RaiseMainWindow(desktop); } // a raise that arrived during startup
             desktop.Exit += (_, _) => services?.Dispose();
-            ListenForSecondInstance(desktop);
-            CheckForUpdatesInBackground(mainWindow, services);
+                ListenForSecondInstance(desktop);
+                CheckForUpdatesInBackground(mainWindow, services);
+            }
+        }
+        catch (Exception ex)
+        {
+            Program.LogCrash(ex);
+            if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
+                desktop.Shutdown(1);
         }
 
         base.OnFrameworkInitializationCompleted();

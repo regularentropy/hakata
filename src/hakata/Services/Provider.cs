@@ -215,16 +215,17 @@ public sealed partial class OpenAiCompatibleProvider(HttpClient http, AppSetting
         using (doc)
         {
             var root = doc.RootElement;
-            // a 200 body that parses but carries no answer (an {"error":{...}} envelope) is an error
-            // like any other failure, never the raw body shown and billed as the translation
-            if (!root.TryGetProperty("choices", out var choices) || choices.GetArrayLength() == 0 ||
-                !choices[0].TryGetProperty("message", out var message) ||
-                !message.TryGetProperty("content", out var raw) || raw.ValueKind != JsonValueKind.String)
+            // a 200 body that parses but carries no answer (an {"error":{...}} envelope, or a non-object/null shape)
+            // is an error like any other failure, never the raw body shown and billed as the translation
+            if (!Jsons.TryProp(root, "choices", out var choices) || choices.ValueKind != JsonValueKind.Array ||
+                choices.GetArrayLength() == 0 ||
+                !Jsons.TryProp(choices[0], "message", out var message) ||
+                !Jsons.TryProp(message, "content", out var raw) || raw.ValueKind != JsonValueKind.String)
                 throw new HttpRequestException(ProviderHttp.Describe(body));
             var content = TextRules.StripHidden(raw.GetString() ?? "");
             // the billing counters ride along when the provider sends them; otherwise estimate, like a stream
             if (onUsage is not null &&
-                root.TryGetProperty("usage", out var u) &&
+                Jsons.TryProp(root, "usage", out var u) && u.ValueKind == JsonValueKind.Object &&
                 u.TryGetProperty("prompt_tokens", out var p) && p.TryGetInt32(out var prompt) &&
                 u.TryGetProperty("completion_tokens", out var c) && c.TryGetInt32(out var completion))
             {

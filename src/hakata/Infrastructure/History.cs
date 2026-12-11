@@ -39,6 +39,7 @@ public sealed class History : IDisposable
     readonly string memoryUri;
     readonly SqliteConnection anchor;
     bool writable = true;
+    bool disposed;
     // set when the store was unlocked with a password (or a key was adopted from Settings)
     byte[]? dataKey;
 
@@ -299,6 +300,7 @@ public sealed class History : IDisposable
     /// </summary>
     public void Save()
     {
+        if (disposed) return;
         if (!writable)
         {
             // a store that could not be read is not overwritten, but the mutation was still
@@ -393,5 +395,9 @@ public sealed class History : IDisposable
 
     HistoryDbContext Open() => new(memoryUri);
 
-    public void Dispose() => anchor.Dispose();
+    public void Dispose()
+    {
+        disposed = true;
+        anchor.Dispose();
+    }
 }

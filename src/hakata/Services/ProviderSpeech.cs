@@ -117,7 +117,7 @@ public sealed partial class OpenAiCompatibleProvider
             catch (OperationCanceledException) { return null; }
             // a failed or cancelled fetch must not cache its null forever, so drop the entry for a retry (#0057);
             // done after the await because GetOrAdd inserts only once the factory returns
-            if (list is null) catalogs.TryRemove(key, out _);
+            if (list is null) catalogs.TryRemove(KeyValuePair.Create(key, task));
             return list?.FirstOrDefault(m => string.Equals(m.Id, model, StringComparison.OrdinalIgnoreCase));
         }
     }

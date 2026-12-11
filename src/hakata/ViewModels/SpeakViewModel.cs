@@ -55,7 +55,12 @@ public sealed partial class SpeakViewModel : Observable, IDisposable
     }
 
     // the history outlives a profile swap's view model; an undisposed subscription would leak it
-    public void Dispose() => history.Changed -= Prune;
+    public void Dispose()
+    {
+        history.Changed -= Prune;
+        Interlocked.Exchange(ref cts, null)?.Dispose();
+        Interlocked.Exchange(ref exportCts, null)?.Dispose();
+    }
 
     /// <summary>
     /// Favorites keep their audio at any age; besides them the newest <see cref="AppSettings.SoundCacheEntries"/>
@@ -111,11 +116,13 @@ public sealed partial class SpeakViewModel : Observable, IDisposable
         var (entry, key) = CacheKeyFor(text);
         if (entry is not null && settings.CacheSound && cache.Get(entry.Id, key) is { } hit)
             return (hit.Audio, hit.MimeType);
-        exportCts?.Dispose();
-        exportCts = new CancellationTokenSource();
+        var nextExportCts = new CancellationTokenSource();
+        var oldExportCts = Interlocked.Exchange(ref exportCts, nextExportCts);
+        oldExportCts?.Dispose();
+        var token = nextExportCts.Token;
         try
         {
-            var (audio, mimeType) = await RenderAsync(text, entry, key, exportCts.Token);
+            var (audio, mimeType) = await RenderAsync(text, entry, key, token);
             status("Audio ready to save");
             return (audio, mimeType);
         }
@@ -173,7 +180,7 @@ public sealed partial class SpeakViewModel : Observable, IDisposable
     {
         if (IsSpeaking)
         {
-            cts?.Cancel();   // a render still in flight never reaches the player
+            SafeCancel(cts); // a render still in flight never reaches the player
             player.Stop();   // a clip already playing ends here
             return;
         }
@@ -185,9 +192,10 @@ public sealed partial class SpeakViewModel : Observable, IDisposable
             return;
         }
 
-        cts?.Dispose();
-        cts = new CancellationTokenSource();
-        var ct = cts.Token;
+        var nextCts = new CancellationTokenSource();
+        var oldCts = Interlocked.Exchange(ref cts, nextCts);
+        oldCts?.Dispose();
+        var ct = nextCts.Token;
         IsSpeaking = true;
         setError(false);
         Prune(); // a lowered limit or a fresh favorite applies before the lookup
@@ -198,14 +206,22 @@ public sealed partial class SpeakViewModel : Observable, IDisposable
             var fromCache = cached is not null;
             if (cached is { } hit)
             {
+                ct.ThrowIfCancellationRequested();
                 status("Speaking cached audio…");
-                await coordinator.TrackAsync(() => Task.Run(() => player.Play(hit.Audio, hit.MimeType)));
+                await coordinator.TrackAsync(() => Task.Run(() =>
+                {
+                    if (!ct.IsCancellationRequested) player.Play(hit.Audio, hit.MimeType);
+                }));
             }
             else
             {
                 var (audio, mimeType) = await RenderAsync(text, entry, key, ct);
+                ct.ThrowIfCancellationRequested();
                 status("Speaking…");
-                await coordinator.TrackAsync(() => Task.Run(() => player.Play(audio, mimeType)));
+                await coordinator.TrackAsync(() => Task.Run(() =>
+                {
+                    if (!ct.IsCancellationRequested) player.Play(audio, mimeType);
+                }));
             }
             status(ct.IsCancellationRequested ? "Playback stopped" : fromCache ? "Played from cache" : "Playback finished");
         }
@@ -226,8 +242,14 @@ public sealed partial class SpeakViewModel : Observable, IDisposable
     /// <summary>A profile swap must be able to end both a render and a playing clip.</summary>
     public void Cancel()
     {
-        cts?.Cancel();
-        exportCts?.Cancel();
+        SafeCancel(cts);
+        SafeCancel(exportCts);
         player.Stop();
+    }
+
+    static void SafeCancel(CancellationTokenSource? source)
+    {
+        if (source is null) return;
+        try { source.Cancel(); } catch (ObjectDisposedException) { }
     }
 }

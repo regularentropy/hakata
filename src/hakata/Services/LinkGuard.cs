@@ -22,6 +22,7 @@ internal static class LinkGuard
     internal static readonly HttpClient LinkHttp = new(new SocketsHttpHandler
     {
         AllowAutoRedirect = false,
+        UseProxy = false,
         ConnectCallback = LinkConnectAsync,
     });
 
@@ -30,25 +31,24 @@ internal static class LinkGuard
         var host = context.DnsEndPoint.Host;
         // resolve once here and judge exactly the addresses returned; the socket then uses them
         var addresses = await Dns.GetHostAddressesAsync(host, ct);
-        IPAddress? chosen = null;
+        Exception? last = null;
+        var hadPublic = false;
         foreach (var address in addresses)
         {
             var mapped = address.IsIPv4MappedToIPv6 ? address.MapToIPv4() : address;
-            if (IsPublicAddress(mapped)) { chosen = mapped; break; }
+            if (!IsPublicAddress(mapped)) continue;
+            hadPublic = true;
+            var socket = new Socket(mapped.AddressFamily, SocketType.Stream, ProtocolType.Tcp);
+            try
+            {
+                await socket.ConnectAsync(new IPEndPoint(mapped, context.DnsEndPoint.Port), ct);
+                return new NetworkStream(socket, ownsSocket: true);
+            }
+            catch (Exception e) { last = e; socket.Dispose(); }
         }
-        if (chosen is null)
+        if (!hadPublic)
             throw new HttpRequestException($"the file host {host} resolves only to local or private addresses");
-        var socket = new Socket(chosen.AddressFamily, SocketType.Stream, ProtocolType.Tcp);
-        try
-        {
-            await socket.ConnectAsync(new IPEndPoint(chosen, context.DnsEndPoint.Port), ct);
-            return new NetworkStream(socket, ownsSocket: true);
-        }
-        catch
-        {
-            socket.Dispose();
-            throw;
-        }
+        throw last ?? new HttpRequestException($"could not connect to {host}");
     }
 
     /// <summary>

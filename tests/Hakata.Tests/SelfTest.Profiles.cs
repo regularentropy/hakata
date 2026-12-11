@@ -852,6 +852,7 @@ public partial class SelfTest
             Assert.Throws<InvalidOperationException>(() => Profiles.Reset(baseDir, "SecureWork"));
 
             // 4. Setting a password on a running profile keeps SettingsService.Save working
+            File.WriteAllBytes(HistoryCrypto.KeyPath(dir), HistoryCrypto.MachineKeyFileBytes(dek));
             var svcSettings = SettingsService.Load();
             var svc = new SettingsService(svcSettings);
             var runningKey = HistoryCrypto.LoadOrCreateKey(dir)!;

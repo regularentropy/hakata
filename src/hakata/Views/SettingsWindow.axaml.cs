@@ -21,6 +21,7 @@ public partial class SettingsWindow : Window
     // set when the close comes from the Save/Cancel buttons (CloseRequested) or from an answered
     // discard prompt, so the Closing handler below never re-asks for those
     bool closeConfirmed;
+    bool confirmingDiscard;
     bool skipInitialActivate;
 
     public SettingsWindow() : this(new SettingsViewModel(new SettingsService(new AppSettings())), new History()) { }
@@ -93,12 +94,21 @@ public partial class SettingsWindow : Window
     /// <summary>The X was clicked with unsaved edits: offer to discard them, then close for real.</summary>
     async Task ConfirmDiscardAsync()
     {
-        var discard = await ConfirmWindow.AskAsync(this, "Discard changes?",
-            "Settings were edited but not saved. Close without saving?", "Discard");
-        if (discard)
+        if (confirmingDiscard) return;
+        confirmingDiscard = true;
+        try
         {
-            closeConfirmed = true;
-            Close();
+            var discard = await ConfirmWindow.AskAsync(this, "Discard changes?",
+                "Settings were edited but not saved. Close without saving?", "Discard");
+            if (discard)
+            {
+                closeConfirmed = true;
+                Close();
+            }
+        }
+        finally
+        {
+            confirmingDiscard = false;
         }
     }
 

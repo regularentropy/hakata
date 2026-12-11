@@ -121,14 +121,16 @@ public sealed partial class DictationViewModel : Observable
             return;
         }
 
+        var nextCts = new CancellationTokenSource();
+        var oldCts = Interlocked.Exchange(ref cts, nextCts);
+        oldCts?.Dispose();
+        var ct = nextCts.Token;
         try
         {
             IsTranscribing = true;
             var model = settings.EffectiveSpeechModel;
             status(model.Length > 0 ? $"Transcribing with {model}…" : "Transcribing…");
-            cts?.Dispose();
-            cts = new CancellationTokenSource();
-            var text = await coordinator.TrackAsync(() => provider.TranscribeAsync(wav, cts.Token, addCost));
+            var text = await coordinator.TrackAsync(() => provider.TranscribeAsync(wav, ct, addCost));
             if (text.Length == 0)
             {
                 status("No speech recognised");
@@ -140,7 +142,7 @@ public sealed partial class DictationViewModel : Observable
         }
         catch (OperationCanceledException)
         {
-            status(cts?.IsCancellationRequested == true ? "Transcription cancelled" : "Transcription timed out");
+            status(ct.IsCancellationRequested ? "Transcription cancelled" : "Transcription timed out");
         }
         catch (HttpRequestException ex) when (ex.StatusCode == HttpStatusCode.NotFound)
         {
@@ -181,5 +183,8 @@ public sealed partial class DictationViewModel : Observable
     }
 
     /// <summary>Drops an upload already in flight, so its transcript cannot land after the box was cleared.</summary>
-    public void Cancel() => cts?.Cancel();
+    public void Cancel()
+    {
+        try { cts?.Cancel(); } catch (ObjectDisposedException) { }
+    }
 }

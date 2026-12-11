@@ -302,9 +302,10 @@ public sealed partial class SettingsViewModel : Observable
             if (typed.StartsWith("http://", StringComparison.OrdinalIgnoreCase))
                 return "Plain HTTP — the API key travels unencrypted to this endpoint.";
             var baseUrl = ProvidersViewModel.Url(Providers.Row(Slots.SpeechProvider));
-            return baseUrl.Length == 0
+            var derived = baseUrl.Length == 0 ? null : ProviderErrors.SafeUrl(() => ProviderUrls.AudioUrl(baseUrl));
+            return derived is null
                 ? "Empty posts to /audio/transcriptions on the provider's base URL."
-                : "Empty posts to " + ProviderUrls.AudioUrl(baseUrl) +
+                : "Empty posts to " + derived +
                   ". Set this when the chat URL has no transcription route (OpenRouter, Ollama, gateway compat paths).";
         }
     }
@@ -320,9 +321,10 @@ public sealed partial class SettingsViewModel : Observable
             if (typed.StartsWith("http://", StringComparison.OrdinalIgnoreCase))
                 return "Plain HTTP — the API key travels unencrypted to this endpoint.";
             var baseUrl = ProvidersViewModel.Url(Providers.Row(Slots.SoundProvider));
-            return baseUrl.Length == 0
+            var derived = baseUrl.Length == 0 ? null : ProviderErrors.SafeUrl(() => ProviderUrls.SpeakUrl(baseUrl));
+            return derived is null
                 ? "Empty posts to /audio/speech on the provider's base URL."
-                : "Empty posts to " + ProviderUrls.SpeakUrl(baseUrl) +
+                : "Empty posts to " + derived +
                   ". Set this when the chat URL has no speech route (OpenRouter, Ollama, gateway compat paths).";
         }
     }

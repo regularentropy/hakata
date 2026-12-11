@@ -393,5 +393,6 @@ public static class Languages
         ("zu", "Zulu"),
     ];
 
-    public static string NameOf(string iso) => Array.Find(All, l => l.Iso == iso).Name ?? iso;
+    public static string NameOf(string? iso) =>
+        string.IsNullOrEmpty(iso) ? "" : Array.Find(All, l => l.Iso == iso).Name ?? iso;
 }
