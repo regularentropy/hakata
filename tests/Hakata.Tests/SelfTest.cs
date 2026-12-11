@@ -465,4 +465,17 @@ public partial class SelfTest : SelfTestBase
         Assert.True(usage.Label(priced).EndsWith("~$10.5000"), "pricing: label carries the computed cost");
         Assert.True(new TokenUsage(10, 20, Estimated: true).Label(new AppSettings()).Contains("approx."), "pricing: estimates are labelled");
     }
+
+    [Fact]
+    public void RelaunchResolvesAppImageOnLinux()
+    {
+        const string mountExe = "/tmp/.mount_Hakata123/usr/bin/hakata";
+        const string appImage = "/home/user/Hakata-linux.AppImage";
+
+        Assert.Equal(appImage, Relaunch.ResolveExecutablePath(mountExe, appImage, isLinux: true, _ => true));
+        Assert.Equal(mountExe, Relaunch.ResolveExecutablePath(mountExe, appImage, isLinux: true, _ => false));
+        Assert.Equal(mountExe, Relaunch.ResolveExecutablePath(mountExe, "", isLinux: true, _ => true));
+        Assert.Equal("C:\\Program Files\\Hakata\\hakata.exe",
+            Relaunch.ResolveExecutablePath("C:\\Program Files\\Hakata\\hakata.exe", appImage, isLinux: false, _ => true));
+    }
 }

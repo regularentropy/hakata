@@ -31,8 +31,13 @@
 
 ### Windows
 
-1. Download the latest [release](https://github.com/regularentropy/hakata/releases/latest) and unzip it anywhere.
-2. Run `hakata.exe`. Self-contained: no .NET installation, no installer, no admin rights.
+1. Download the latest [release](https://github.com/regularentropy/hakata/releases/latest) (`Hakata-win-Setup.exe` for automatic updates, or the portable zip).
+2. Run `Hakata-win-Setup.exe` (or unzip and run `hakata.exe`). Self-contained: no .NET installation, no admin rights.
+
+### Linux (AppImage)
+
+1. Download `Hakata-linux.AppImage` from the latest [release](https://github.com/regularentropy/hakata/releases/latest).
+2. Make it executable and run it (`chmod +x Hakata-linux.AppImage && ./Hakata-linux.AppImage`). Self-contained and self-updating.
 
 ### From source
 
