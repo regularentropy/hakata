@@ -88,9 +88,6 @@ public sealed partial class SlotsViewModel : Observable
     public ObservableCollection<ProviderChoice> SpeechProviders { get; } = [];
     public ObservableCollection<ProviderChoice> SoundProviders { get; } = [];
 
-    static readonly string[] FallbackSpeechModels = ["whisper-1", "gpt-4o-transcribe", "gpt-4o-mini-transcribe"];
-    static readonly string[] FallbackSoundModels = ["tts-1", "tts-1-hd", "gpt-4o-mini-tts"];
-
     /// <summary>One row of an effort dropdown. The empty value is the provider default, which sends no parameter.</summary>
     public sealed record EffortChoice(string Value)
     {
@@ -564,17 +561,13 @@ public sealed partial class SlotsViewModel : Observable
             foreach (var id in owner.Providers.SpeechIds(row))
                 if (seen.Add(id)) list.Add(id);
         }
-        if (row?.SpeechCatalog.Count is null or 0)
-            foreach (var id in FallbackSpeechModels)
-                if (seen.Add(id)) list.Add(id);
         return list;
     }
 
     List<string> SoundModelsFor(string? providerName)
     {
         var row = owner.Providers.Row(providerName);
-        var catalog = row is not null ? owner.Providers.SoundIds(row) : Array.Empty<string>();
-        return catalog.Count > 0 ? catalog.ToList() : FallbackSoundModels.ToList();
+        return row is not null ? owner.Providers.SoundIds(row).ToList() : [];
     }
 
     /// <summary>The stashed published price for the tier route the dialog shows; Save applies it.</summary>

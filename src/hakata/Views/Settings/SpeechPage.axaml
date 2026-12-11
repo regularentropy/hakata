@@ -44,13 +44,13 @@
           </c:SettingsRow>
 
           <c:SettingsRow Title="Model"
-                         Description="Leave empty to send whisper-1"
+                         Description="Leave empty to use provider default"
                          ShowDivider="{Binding Providers.HasMultipleProviders}"
-                         HelpExplanation="Picked from the provider's audio model list when it publishes one, or common Whisper models. OpenAI and Groq: whisper-1, gpt-4o-transcribe, whisper-large-v3-turbo. An empty field sends whisper-1.">
+                         HelpExplanation="Picked from the provider's audio model list when it publishes one, or type any model ID. Leave empty to let the provider use its default.">
             <c:ModelPicker x:Name="SpeechModelBox" Width="240"
                            Text="{Binding Slots.SpeechModel, Mode=TwoWay}"
                            ItemsSource="{Binding Slots.SpeechProviderModels}"
-                           PlaceholderText="whisper-1"
+                           PlaceholderText="provider default"
                            AutomationProperties.Name="Speech to text model"/>
           </c:SettingsRow>
 
@@ -87,13 +87,13 @@
           </c:SettingsRow>
 
           <c:SettingsRow Title="Model"
-                         Description="Leave empty to send tts-1"
+                         Description="Leave empty to use provider default"
                          ShowDivider="{Binding Providers.HasMultipleProviders}">
             <c:ModelPicker x:Name="SoundModelBox" Width="240"
                            Text="{Binding Slots.SoundModel, Mode=TwoWay}"
                            ItemsSource="{Binding Slots.SoundProviderModels}"
-                           PlaceholderText="tts-1"
-                           ToolTip.Tip="Filled from the provider's audio model list when it publishes one, else standard TTS models (tts-1, tts-1-hd, gpt-4o-mini-tts). An empty field sends tts-1."
+                           PlaceholderText="provider default"
+                           ToolTip.Tip="Filled from the provider's audio model list when it publishes one, or type any model ID. Leave empty to let the provider use its default."
                            AutomationProperties.Name="Text to sound model"/>
           </c:SettingsRow>
 

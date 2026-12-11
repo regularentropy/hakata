@@ -134,7 +134,8 @@ public sealed partial class SpeakViewModel : Observable, IDisposable
     /// on. The sound button and the export path share it so both bill and store the same way.</summary>
     async Task<(byte[] Audio, string MimeType)> RenderAsync(string text, HistoryEntry? entry, string key, CancellationToken ct)
     {
-        status($"Rendering speech with {settings.EffectiveSoundModel}…");
+        var model = settings.EffectiveSoundModel;
+        status(model.Length > 0 ? $"Rendering speech with {model}…" : "Rendering speech…");
         var (audio, mimeType, cost) = await coordinator.TrackAsync(() => provider.SpeakAsync(text, ct));
         addCost(entry, cost); // billed to the entry that was current when the render started
         // no entry means nothing owns this clip, so it is played and not stored

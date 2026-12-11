@@ -121,13 +121,8 @@ public sealed partial class SettingsViewModel : Observable
     /// <summary>Voices the selected speech model publishes, else the OpenAI-compatible names.</summary>
     public BatchObservableCollection<string> SoundVoices { get; } = [];
 
-    static readonly string[] OpenAiSoundModels = ["tts-1", "tts-1-hd", "gpt-4o-mini-tts"];
     /// <summary>Stand-in for a provider that publishes no voice list: the OpenAI names.</summary>
     static readonly string[] FallbackVoices = ["alloy", "ash", "ballad", "coral", "echo", "fable", "nova", "onyx", "sage", "shimmer", "verse"];
-
-    static bool IsOpenAiSoundModel(string id) =>
-        OpenAiSoundModels.Any(m => string.Equals(id, m, StringComparison.OrdinalIgnoreCase) ||
-                                   id.EndsWith("/" + m, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>No provider on file: the dialog presents itself as first-run setup.</summary>
     public bool IsFirstRun { get; }
@@ -252,16 +247,17 @@ public sealed partial class SettingsViewModel : Observable
         lastSoundModel = id;
         lastSoundProvider = provider;
 
-        var effectiveId = id.Length > 0 ? id : "tts-1";
-        var listing = catalog.FirstOrDefault(m => string.Equals(m.Id, effectiveId, StringComparison.OrdinalIgnoreCase));
+        var listing = id.Length > 0
+            ? catalog.FirstOrDefault(m => string.Equals(m.Id, id, StringComparison.OrdinalIgnoreCase))
+            : null;
 
         var declared = listing?.Voices is { Count: > 0 } v ? v : null;
         var detected = listing?.DefaultVoice?.Trim();
         if (declared is not null && detected is { Length: > 0 } &&
             !declared.Contains(detected, StringComparer.OrdinalIgnoreCase))
             detected = null;
-        // Only fall back to OpenAI voices when the provider has no TTS catalog or the user explicitly picked an OpenAI model id.
-        var useOpenAiFallback = catalog.Count == 0 || (listing is null && id.Length > 0 && IsOpenAiSoundModel(id));
+        // Only fall back to OpenAI voices when the provider has no TTS catalog.
+        var useOpenAiFallback = catalog.Count == 0;
         var wanted = declared is not null ? declared.ToList()
             : detected is { Length: > 0 } ? [detected]
             : useOpenAiFallback ? FallbackVoices.ToList()

@@ -84,7 +84,7 @@ public partial class SelfTest
     {
         var catalogGets = 0;
         using var http = new HttpClient(new CatalogRetryHandler(() => ++catalogGets));
-        var provider = new OpenAiCompatibleProvider(http, new AppSettings { Providers = [new ProviderConfig { Name = "p", BaseUrl = "http://stub/v1", Model = "mock" }] });
+        var provider = new OpenAiCompatibleProvider(http, new AppSettings { Providers = [new ProviderConfig { Name = "p", BaseUrl = "http://stub/v1", Model = "mock" }], SpeechModel = "whisper-1" });
         var wav = Wav.FromPcm(new byte[3200], 16000, 1, 16); // one second of audio
         var cost1 = 0.0;
         await provider.TranscribeAsync(wav, TestContext.Current.CancellationToken, c => cost1 = c);
@@ -135,7 +135,7 @@ public partial class SelfTest
             "speech url: openrouter keeps its own path");
         Assert.True(ProviderUrls.AudioUrl("https://api.groq.com/openai/v1") == "https://api.groq.com/openai/v1/audio/transcriptions",
             "speech url: groq's nested /v1 doubles up like its chat route");
-        Assert.True(new AppSettings().EffectiveSpeechModel == "whisper-1", "speech model: empty field falls back to whisper-1");
+        Assert.True(new AppSettings().EffectiveSpeechModel == "", "speech model: empty field stays empty (provider default)");
         Assert.True(new AppSettings { SpeechModel = " whisper-large-v3 " }.EffectiveSpeechModel == "whisper-large-v3",
             "speech model: a typed id is trimmed and sent as is");
 
@@ -148,8 +148,8 @@ public partial class SelfTest
         Assert.True(ProviderUrls.AudioModelsUrl("https://api.vendor.example/v3/compat", "tts") ==
               "https://api.vendor.example/v3/audio/models?type=tts",
             "sound models url: the catalog filters by type");
-        Assert.True(new AppSettings().EffectiveSoundModel == "tts-1" && new AppSettings().EffectiveSoundVoice == "",
-            "sound model: empty fields fall back to tts-1 and provider default (empty voice)");
+        Assert.True(new AppSettings().EffectiveSoundModel == "" && new AppSettings().EffectiveSoundVoice == "",
+            "sound model: empty fields stay empty (provider default)");
         Assert.True(new AppSettings { SoundModel = " gpt-4o-mini-tts ", SoundVoice = " nova " }.EffectiveSoundModel == "gpt-4o-mini-tts" &&
                     new AppSettings { SoundVoice = " nova " }.EffectiveSoundVoice == "nova",
             "sound model: a typed id and voice are trimmed and sent as is");
@@ -279,6 +279,14 @@ public partial class SelfTest
             await vm.Dictation.ToggleMicCommand.ExecuteAsync(null);
             await vm.Dictation.ToggleMicCommand.ExecuteAsync(null);
             Assert.True(vm.InputText == "Hallo Welt", "dictation: an empty source box takes the transcript alone");
+
+            // an empty speech model omits "model" so the provider uses its own default
+            settings.SpeechModel = "";
+            await vm.Dictation.ToggleMicCommand.ExecuteAsync(null);
+            await vm.Dictation.ToggleMicCommand.ExecuteAsync(null);
+            Assert.True(seenBody?.Contains("name=\"model\"") == false,
+                $"dictation: empty model omits the model part ({seenBody})");
+            settings.SpeechModel = "whisper-large-v3";
 
             // a chat-only base URL (gateway /v3/compat, OpenRouter, Ollama) has no transcription route
             settings.SpeechUrl = prefix + "stt/audio/transcriptions";
@@ -443,11 +451,12 @@ public partial class SelfTest
                 "sound: the returned audio reaches the player with its type");
             Assert.True(!vm.Speak.IsSpeaking && vm.Status == "Playback finished", $"sound: playback ends and says so ('{vm.Status}')");
 
-            // an empty voice omits "voice" so the provider uses its own default instead of a hardcoded voice
+            // an empty voice omits "voice" and an empty model omits "model" so the provider uses its own defaults
             settings.SoundVoice = "";
+            settings.SoundModel = "";
             await vm.Speak.ToggleCommand.ExecuteAsync(null);
-            Assert.True(seenBody?.Contains("\"voice\"") == false,
-                $"sound: empty voice omits the voice field ({seenBody})");
+            Assert.True(seenBody?.Contains("\"voice\"") == false && seenBody?.Contains("\"model\"") == false,
+                $"sound: empty model and voice omit those fields ({seenBody})");
             settings.SoundVoice = "nova";
 
             // a chat-only base URL has no speech route: the user can name the endpoint instead

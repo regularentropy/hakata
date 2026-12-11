@@ -81,14 +81,13 @@ public sealed class AppSettings
     public string SpeechProvider { get; set; } = "";
     public string SoundProvider { get; set; } = "";
 
-    // speech-to-text model sent to /audio/transcriptions by the mic button
-    public string SpeechModel { get; set; } = "whisper-1";
+    // speech-to-text model sent to /audio/transcriptions by the mic button; empty lets the provider use its default
+    public string SpeechModel { get; set; } = "";
 
     // transcription endpoint; empty means "derive it from BaseUrl" (ProviderUrls.AudioUrl)
     public string SpeechUrl { get; set; } = "";
 
-    // text-to-speech model sent to /audio/speech by the sound button; empty takes the first model the
-    // provider's audio catalog offers (OpenAI has none, so tts-1 is sent)
+    // text-to-speech model sent to /audio/speech by the sound button; empty lets the provider use its default
     public string SoundModel { get; set; } = "";
 
     // voice name; empty lets the provider use its own default voice
@@ -219,13 +218,13 @@ public sealed class AppSettings
     [JsonIgnore]
     public string EffectiveModel => Route(Tier).Model;
 
-    /// <summary>The transcription model to upload to; the OpenAI id stands in for an empty field.</summary>
+    /// <summary>The transcription model to upload to; empty omits it so the provider picks its own default.</summary>
     [JsonIgnore]
-    public string EffectiveSpeechModel => Fallback(SpeechRoute.Model, "whisper-1");
+    public string EffectiveSpeechModel => SpeechRoute.Model;
 
-    /// <summary>The text-to-speech model to post to; the OpenAI id stands in for an empty field.</summary>
+    /// <summary>The text-to-speech model to post to; empty omits it so the provider picks its own default.</summary>
     [JsonIgnore]
-    public string EffectiveSoundModel => Fallback(SoundRoute.Model, "tts-1");
+    public string EffectiveSoundModel => SoundRoute.Model;
 
     /// <summary>The voice to ask for; empty lets the provider pick its own default.</summary>
     [JsonIgnore]
@@ -244,8 +243,6 @@ public sealed class AppSettings
             return route.Model.Length > 0 ? $"{where} · {route.Model}" : $"{where} · no model set";
         }
     }
-
-    static string Fallback(string model, string instead) => model.Length > 0 ? model : instead;
 
     static string FirstNonEmpty(string? preferred, string? fallback) =>
         string.IsNullOrWhiteSpace(preferred) ? fallback ?? "" : preferred;

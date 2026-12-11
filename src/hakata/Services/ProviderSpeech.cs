@@ -66,13 +66,17 @@ public sealed partial class OpenAiCompatibleProvider
         var file = new ByteArrayContent(wav);
         file.Headers.ContentType = new MediaTypeHeaderValue("audio/wav");
         form.Add(file, "file", "speech.wav");
-        form.Add(new StringContent(model), "model");
+        if (model.Length > 0) form.Add(new StringContent(model), "model");
         return form;
     }
 
     static HttpContent WavJson(byte[] wav, string model)
     {
-        var payload = new { model, audio = "data:audio/wav;base64," + Convert.ToBase64String(wav) };
+        var payload = new
+        {
+            model = model.Length > 0 ? model : null,
+            audio = "data:audio/wav;base64," + Convert.ToBase64String(wav),
+        };
         return ProviderHttp.JsonContent(payload);
     }
 
@@ -141,10 +145,11 @@ public sealed partial class OpenAiCompatibleProvider
         // no response_format on purpose: the provider then answers in a format its model supports, and the
         // response says which one (a wav-only model asked for mp3 just fails); an empty voice omits the field
         // so the provider uses its own default
+        var model = settings.EffectiveSoundModel;
         var voice = settings.EffectiveSoundVoice;
         var payload = new
         {
-            model = settings.EffectiveSoundModel,
+            model = model.Length > 0 ? model : null,
             input = text,
             voice = voice.Length > 0 ? voice : null,
         };

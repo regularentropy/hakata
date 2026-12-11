@@ -868,7 +868,7 @@ public partial class SelfTest
         Assert.True(speech.BaseUrl == settings.Providers[1].BaseUrl && speech.ApiKey == "key-b" && settings.EffectiveSpeechModel == "whisper-large-v3",
             "multi: the mic uploads to the provider its slot names");
         var sound = settings.SoundRoute;
-        Assert.True(sound.BaseUrl == settings.Providers[0].BaseUrl && sound.Model == "" && settings.EffectiveSoundModel == "tts-1",
+        Assert.True(sound.BaseUrl == settings.Providers[0].BaseUrl && sound.Model == "" && settings.EffectiveSoundModel == "",
             "multi: a provider name that is gone falls back to the first one, and speech never borrows the chat model");
         Assert.True(settings.Route(QualityTier.Standard).Model == "mid" && settings.Providers[0].Model == "a-default",
             "multi: each provider keeps its own default model");
@@ -1969,7 +1969,7 @@ public partial class SelfTest
         Assert.True(vm.Providers.HasMultipleProviders);
         Assert.Equal(["v-def", "v-extra"], vm.Slots.BasicProviderModels);
         Assert.Equal("default: v-def", vm.Slots.BasicFallbackHint);
-        Assert.Equal(["tts-1", "tts-1-hd", "gpt-4o-mini-tts"], vm.Slots.SoundProviderModels);
+        Assert.Empty(vm.Slots.SoundProviderModels);
 
         // Switching Standard tier's provider updates its model list & placeholder without altering typed model.
         vm.Slots.StandardModel = "custom-model";
@@ -2098,20 +2098,20 @@ public partial class SelfTest
             Assert.Empty(vmReopened.SoundVoices);
             Assert.Equal("", vmReopened.SoundVoice);
 
-            // Standard OpenAI model id still gets OpenAI fallback voices.
-            modelBox.Text = "tts-1";
-            Avalonia.Threading.Dispatcher.UIThread.RunJobs();
-            Assert.Equal("alloy", vmReopened.SoundVoice);
-            Assert.Contains("alloy", vmReopened.SoundVoices);
-
-            // Clearing the model field on a catalog-backed provider without tts-1 must not invent OpenAI fallback voices.
+            // Clearing the model field on a catalog-backed provider must not invent OpenAI fallback voices.
             modelBox.Text = "";
             Avalonia.Threading.Dispatcher.UIThread.RunJobs();
             Assert.Empty(vmReopened.SoundVoices);
             Assert.Equal("", vmReopened.SoundVoice);
 
-            // Switching from a larger voice list (11 OpenAI voices) to a smaller one (2) must leave no leftover items.
-            modelBox.Text = "tts-1";
+            // Switching from a larger voice list (p2 with no catalog -> 11 fallback voices) to a smaller one (2) must leave no leftover items.
+            vmReopened.Providers.Row("p1")!.SoundCatalog =
+            [
+                new ModelListing("tts-large", null, null, Voices: ["v1", "v2", "v3", "v4", "v5", "v6", "v7", "v8", "v9", "v10", "v11"], DefaultVoice: "v1"),
+                new ModelListing("tts-b", null, null, Voices: ["voice-shared", "voice-b2"], DefaultVoice: "voice-b2"),
+            ];
+            vmReopened.OnCatalogsLoaded();
+            modelBox.Text = "tts-large";
             Avalonia.Threading.Dispatcher.UIThread.RunJobs();
             voiceBox.OpenAll();
             Avalonia.Threading.Dispatcher.UIThread.RunJobs();

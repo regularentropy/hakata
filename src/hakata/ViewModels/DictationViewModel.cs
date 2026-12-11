@@ -124,7 +124,8 @@ public sealed partial class DictationViewModel : Observable
         try
         {
             IsTranscribing = true;
-            status($"Transcribing with {settings.EffectiveSpeechModel}…");
+            var model = settings.EffectiveSpeechModel;
+            status(model.Length > 0 ? $"Transcribing with {model}…" : "Transcribing…");
             cts?.Dispose();
             cts = new CancellationTokenSource();
             var text = await coordinator.TrackAsync(() => provider.TranscribeAsync(wav, cts.Token, addCost));
