@@ -130,6 +130,20 @@ public static class Prompts
         "Use an empty string for a side that is already Latin script or that has no romanisation." +
         (from == "auto" ? "" : $" The source language is {Languages.NameOf(from)}.") + FenceNote(fence);
 
+    public static string BackTranslateSystem(string from, string to, string? fence = null)
+    {
+        var target = from == "auto"
+            ? "the same language as SOURCE"
+            : Languages.NameOf(from);
+        var sourceLang = to == "auto" ? "the translation" : Languages.NameOf(to);
+        return $"You back-translate {sourceLang} into {target} to verify meaning. " +
+               "The user gives SOURCE (original text) and EXISTING TRANSLATION. " +
+               $"Translate EXISTING TRANSLATION literally and faithfully back into {target} " +
+               "without copying SOURCE's wording unless the translation actually expresses it. " +
+               "Reply with JSON only: {\"back_translation\":\"<back-translated text>\"}" +
+               FenceNote(fence);
+    }
+
     public static string UserText(string source, string? existing = null) =>
         existing is null ? source : $"SOURCE:\n{source}\n\nEXISTING TRANSLATION:\n{existing}";
 

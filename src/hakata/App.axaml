@@ -42,6 +42,10 @@
                     <SolidColorBrush x:Key="AccentText" Color="#18181B"/>
                     <SolidColorBrush x:Key="Warn" Color="#B45309"/>
                     <SolidColorBrush x:Key="Danger" Color="#DC2626"/>
+                    <SolidColorBrush x:Key="DiffAddedBg" Color="#2616A34A"/>
+                    <SolidColorBrush x:Key="DiffAddedFg" Color="#15803D"/>
+                    <SolidColorBrush x:Key="DiffRemovedBg" Color="#22DC2626"/>
+                    <SolidColorBrush x:Key="DiffRemovedFg" Color="#B91C1C"/>
                 </ResourceDictionary>
                 <ResourceDictionary x:Key="Dark">
                     <SolidColorBrush x:Key="PageBg" Color="#141416"/>
@@ -61,6 +65,10 @@
                     <!-- 11px text needs 4.5:1 on #141416: the light-theme amber and red fall short -->
                     <SolidColorBrush x:Key="Warn" Color="#F59E0B"/>
                     <SolidColorBrush x:Key="Danger" Color="#F87171"/>
+                    <SolidColorBrush x:Key="DiffAddedBg" Color="#3322C55E"/>
+                    <SolidColorBrush x:Key="DiffAddedFg" Color="#86EFAC"/>
+                    <SolidColorBrush x:Key="DiffRemovedBg" Color="#33EF4444"/>
+                    <SolidColorBrush x:Key="DiffRemovedFg" Color="#FCA5A5"/>
                 </ResourceDictionary>
             </ResourceDictionary.ThemeDictionaries>
         </ResourceDictionary>

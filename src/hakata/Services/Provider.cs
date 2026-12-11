@@ -25,6 +25,9 @@ public interface ITranslationProvider
 
     /// <summary>Latin-letter spellings of both sides; empty side means it needs none.</summary>
     Task<(string Source, string Translation)> TransliterationAsync(string text, string translation, string from, string to, CancellationToken ct, Action<TokenUsage>? onUsage = null);
+
+    /// <summary>Translates an existing translation back into the source language to verify meaning.</summary>
+    Task<string> BackTranslateAsync(string source, string translation, string from, string to, CancellationToken ct, Action<TokenUsage>? onUsage = null);
 }
 
 public interface ISpeechProvider
@@ -180,6 +183,19 @@ public sealed partial class OpenAiCompatibleProvider(HttpClient http, AppSetting
             Prompts.FencedUserText(Prompts.UserText(text, translation), fence), 0, ct, onUsage);
         if (Jsons.TryParse(raw) is not { } root) return ("", "");
         return (Jsons.Str(root, "source"), Jsons.Str(root, "translation"));
+    }
+
+    /// <summary>Back-translates the current translation into the source language on the active tier.</summary>
+    public async Task<string> BackTranslateAsync(
+        string source, string translation, string from, string to, CancellationToken ct, Action<TokenUsage>? onUsage = null)
+    {
+        var fence = NewFence();
+        var raw = await CompleteAsync(settings.Route(settings.Tier),
+            Prompts.BackTranslateSystem(from, to, fence),
+            Prompts.FencedUserText(Prompts.UserText(source, translation), fence),
+            0.2, ct, onUsage);
+        var parsed = Jsons.TryGet(raw, "back_translation");
+        return TextRules.StripHidden(parsed ?? "");
     }
 
     // ---- transport -------------------------------------------------------

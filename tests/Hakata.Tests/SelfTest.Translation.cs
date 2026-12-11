@@ -2312,4 +2312,132 @@ public partial class SelfTest
             try { Directory.Delete(dir, recursive: true); } catch { }
         }
     }
+
+    [Fact]
+    public void TextDiffComputesWordAndCjkDiffs()
+    {
+        Assert.Empty(TextDiff.Compute("", ""));
+
+        var same = TextDiff.Compute("Hello world", "Hello world");
+        Assert.Single(same);
+        Assert.Equal(DiffKind.Unchanged, same[0].Kind);
+        Assert.False(TextDiff.HasChanges(same));
+
+        var wordDiff = TextDiff.Compute("The quick brown fox", "The fast brown dog");
+        Assert.True(TextDiff.HasChanges(wordDiff));
+        Assert.Contains(wordDiff, s => s.Kind == DiffKind.Removed && s.Text.Contains("quick"));
+        Assert.Contains(wordDiff, s => s.Kind == DiffKind.Added && s.Text.Contains("fast"));
+        Assert.Contains(wordDiff, s => s.Kind == DiffKind.Removed && s.Text.Contains("fox"));
+        Assert.Contains(wordDiff, s => s.Kind == DiffKind.Added && s.Text.Contains("dog"));
+        Assert.Contains(wordDiff, s => s.Kind == DiffKind.Unchanged && s.Text.Contains("brown"));
+
+        var cjkDiff = TextDiff.Compute("東京駅に行く", "新宿駅に行く");
+        Assert.Contains(cjkDiff, s => s.Kind == DiffKind.Removed && s.Text == "東京");
+        Assert.Contains(cjkDiff, s => s.Kind == DiffKind.Added && s.Text == "新宿");
+        Assert.Contains(cjkDiff, s => s.Kind == DiffKind.Unchanged && s.Text == "駅に行く");
+    }
+
+    [Fact]
+    public async Task BackTranslateAsyncFetchesBilledResultAndHandlesErrorsAndClose()
+    {
+        var prefix = LocalPrefix();
+        var fail = false;
+        using var listener = StartMock(prefix, async ctx =>
+        {
+            if (fail)
+            {
+                ctx.Response.StatusCode = 500;
+                await ctx.Response.OutputStream.WriteAsync(System.Text.Encoding.UTF8.GetBytes("{\"error\":{\"message\":\"boom\"}}"));
+                ctx.Response.Close();
+                return;
+            }
+            ctx.Response.ContentType = "application/json";
+            await ctx.Response.OutputStream.WriteAsync(System.Text.Encoding.UTF8.GetBytes(
+                "{\"choices\":[{\"message\":{\"content\":\"{\\\"back_translation\\\":\\\"Hello, world!\\\"}\"}}],\"usage\":{\"prompt_tokens\":12,\"completion_tokens\":6}}"));
+            ctx.Response.Close();
+        }, "back-translate: mock server start: ");
+        if (listener is null) return;
+
+        var settings = new AppSettings
+        {
+            Providers = [new ProviderConfig { Name = "p", BaseUrl = prefix + "v1", ApiKey = "test-key", Model = "mock" }],
+            SourceLang = "en", TargetLang = "de",
+        };
+        var dir = Path.Combine(Path.GetTempPath(), "hakata-test-" + Guid.NewGuid().ToString("n"));
+        try
+        {
+            var history = new History(dir);
+            var entry = new HistoryEntry { Source = "Hello world", Output = "Hallo Welt", OriginalOutput = "Hallo Welt", From = "en", To = "de" };
+            history.Add(entry);
+            using var http = new HttpClient();
+            using var vm = NewTranslateVm(settings, dir, http, history);
+            vm.History.SelectedEntry = entry;
+
+            await vm.BackTranslateAsync();
+            Assert.True(vm.BackTranslationVisible);
+            Assert.False(vm.BackTranslationFailed);
+            Assert.Equal("Hello, world!", vm.BackTranslationText);
+            Assert.Equal("Back-translation ready", vm.Status);
+            Assert.Equal(12, entry.PromptTokens);
+            Assert.Equal(6, entry.CompletionTokens);
+
+            // Applying an alternative clears the outdated back-translation
+            Assert.True(vm.ApplyAlternative("Servus Welt"));
+            Assert.False(vm.BackTranslationVisible);
+            Assert.Equal("", vm.BackTranslationText);
+
+            // Error path sets BackTranslationFailed and IsError
+            fail = true;
+            await vm.BackTranslateAsync();
+            Assert.True(vm.BackTranslationVisible);
+            Assert.True(vm.BackTranslationFailed);
+            Assert.True(vm.IsError);
+            Assert.Equal("Back-translation failed", vm.Status);
+
+            vm.CloseBackTranslationCommand.Execute(null);
+            Assert.False(vm.BackTranslationVisible);
+            Assert.False(vm.BackTranslationFailed);
+            Assert.Equal("", vm.BackTranslationText);
+        }
+        finally
+        {
+            listener.Stop();
+            try { Directory.Delete(dir, recursive: true); } catch { }
+        }
+    }
+
+    [Fact]
+    public void VersionDiffTracksOriginalVsEditedOutput()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "hakata-test-" + Guid.NewGuid().ToString("n"));
+        try
+        {
+            var history = new History(dir);
+            var entry = new HistoryEntry { Source = "hello", Output = "hallo", OriginalOutput = "hallo", From = "en", To = "de" };
+            history.Add(entry);
+            using var http = new HttpClient();
+            using var vm = NewTranslateVm(new AppSettings(), dir, http, history);
+            vm.History.SelectedEntry = entry;
+
+            Assert.False(vm.CanRevertOutput);
+            Assert.False(vm.ToggleVersionDiffCommand.CanExecute(null));
+            Assert.False(vm.VersionDiffVisible);
+
+            Assert.True(vm.ApplyAlternative("Guten Tag"));
+            Assert.True(vm.CanRevertOutput);
+            Assert.True(vm.ToggleVersionDiffCommand.CanExecute(null));
+            Assert.Equal("hallo", vm.OriginalOutputText);
+
+            vm.ToggleVersionDiffCommand.Execute(null);
+            Assert.True(vm.VersionDiffVisible);
+
+            vm.RevertOutputCommand.Execute(null);
+            Assert.False(vm.CanRevertOutput);
+            Assert.False(vm.VersionDiffVisible);
+        }
+        finally
+        {
+            try { Directory.Delete(dir, recursive: true); } catch { }
+        }
+    }
 }

@@ -19,6 +19,7 @@ public sealed class TranslationCoordinator(ITranslationProvider provider, AppSet
     CancellationTokenSource? altCts;
     CancellationTokenSource? insightsCts;
     CancellationTokenSource? applyInsightCts;
+    CancellationTokenSource? backTranslateCts;
     readonly object pendingLock = new();
     double pendingCost;
     TokenUsage? pendingUsage;
@@ -71,6 +72,7 @@ public sealed class TranslationCoordinator(ITranslationProvider provider, AppSet
         altCts?.Cancel();
         insightsCts?.Cancel();
         applyInsightCts?.Cancel();
+        backTranslateCts?.Cancel();
     }
 
     /// <summary>Streams the translation: <paramref name="onText"/> gets the whole text so far.</summary>
@@ -129,6 +131,9 @@ public sealed class TranslationCoordinator(ITranslationProvider provider, AppSet
     public Task<string> ApplyInsightAsync(string source, string existing, string sourceWord, string currentPhrase, string chosenVariant,
         string from, string to, Action<TokenUsage>? onUsage = null) =>
         TrackAsync(() => provider.ApplyInsightAsync(source, existing, sourceWord, currentPhrase, chosenVariant, from, to, BeginExtra(ref applyInsightCts), onUsage));
+
+    public Task<string> BackTranslateAsync(string source, string translation, string from, string to, Action<TokenUsage>? onUsage = null) =>
+        TrackAsync(() => provider.BackTranslateAsync(source, translation, from, to, BeginExtra(ref backTranslateCts), onUsage));
 
     /// <summary>
     /// Runs beside a finished translation, so it gets its own token: a new run would cancel
@@ -209,6 +214,7 @@ public sealed class TranslationCoordinator(ITranslationProvider provider, AppSet
         altCts?.Cancel();
         insightsCts?.Cancel();
         applyInsightCts?.Cancel();
+        backTranslateCts?.Cancel();
         return cts.Token;
     }
 

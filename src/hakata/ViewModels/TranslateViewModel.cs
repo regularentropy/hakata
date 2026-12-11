@@ -81,6 +81,14 @@ public sealed partial class TranslateViewModel : Observable, IDisposable
     [ObservableProperty] private bool alternativesFailed;
     [ObservableProperty] private bool insightsVisible;
     [ObservableProperty] private bool insightsFailed;
+    [ObservableProperty] private string backTranslationText = "";
+    [ObservableProperty] private string backTranslationDescription = "";
+    [ObservableProperty] private bool backTranslationVisible;
+    [ObservableProperty] private bool backTranslationFailed;
+    [ObservableProperty] private bool showBackTranslationDiff = true;
+    [ObservableProperty] private bool showAlternativesDiff;
+    [ObservableProperty] private bool showVersionDiff;
+    string detectedLang = "";
     [ObservableProperty] private bool isBusy;
     [ObservableProperty] private bool isExtraBusy;
     int extraBusyCount;
@@ -244,6 +252,8 @@ public sealed partial class TranslateViewModel : Observable, IDisposable
     public bool HasOutput => OutputText.Length > 0;
     public bool CanRevertOutput =>
         !IsBusy && History.Current is { OriginalOutput.Length: > 0 } current && OutputText != current.OriginalOutput;
+    public bool VersionDiffVisible => ShowVersionDiff && CanRevertOutput;
+    public string OriginalOutputText => History.Current?.OriginalOutput ?? "";
     public bool HasDetected => Detected.Length > 0;
     public bool HasLanguageHint => LanguageHint.Length > 0;
     public bool NotBusy => !IsBusy;
@@ -280,6 +290,7 @@ public sealed partial class TranslateViewModel : Observable, IDisposable
         OnPropertyChanged(nameof(InputHintVisible));
         OnPropertyChanged(nameof(IsLongInput));
         LanguageHint = ""; // the previous run's hint no longer describes this text
+        detectedLang = "";
         if (Detected.Length > 0) Detected = "";
         // an edit leaves the shown result stale until the next run replaces it — unless the edit
         // returns the input to the text the shown output was produced from
@@ -294,7 +305,9 @@ public sealed partial class TranslateViewModel : Observable, IDisposable
         OnPropertyChanged(nameof(CanSpeak));
         OnPropertyChanged(nameof(StatusDisplay));
         OnPropertyChanged(nameof(CanRevertOutput));
+        OnPropertyChanged(nameof(VersionDiffVisible));
         RevertOutputCommand.NotifyCanExecuteChanged();
+        ToggleVersionDiffCommand.NotifyCanExecuteChanged();
     }
 
     partial void OnStatusChanged(string value)
@@ -325,8 +338,19 @@ public sealed partial class TranslateViewModel : Observable, IDisposable
             outputDirty = true;
         }
         OnPropertyChanged(nameof(CanRevertOutput));
+        OnPropertyChanged(nameof(VersionDiffVisible));
+        OnPropertyChanged(nameof(OriginalOutputText));
         RevertOutputCommand.NotifyCanExecuteChanged();
+        ToggleVersionDiffCommand.NotifyCanExecuteChanged();
     }
+
+    partial void OnShowVersionDiffChanged(bool value) => OnPropertyChanged(nameof(VersionDiffVisible));
+
+    [RelayCommand(CanExecute = nameof(CanRevertOutput))]
+    void ToggleVersionDiff() => ShowVersionDiff = !ShowVersionDiff;
+
+    [RelayCommand]
+    void CloseVersionDiff() => ShowVersionDiff = false;
 
     [RelayCommand(CanExecute = nameof(CanRevertOutput))]
     void RevertOutput()
@@ -334,10 +358,15 @@ public sealed partial class TranslateViewModel : Observable, IDisposable
         if (IsBusy || History.Current is not { OriginalOutput.Length: > 0 } current) return;
         SetOutputSystem(current.OriginalOutput);
         outputDirty = false;
+        ClearBackTranslationState();
+        ShowVersionDiff = false;
         History.SaveOutput(current, current.OriginalOutput);
         Status = "Reverted to original translation";
         OnPropertyChanged(nameof(CanRevertOutput));
+        OnPropertyChanged(nameof(VersionDiffVisible));
+        OnPropertyChanged(nameof(OriginalOutputText));
         RevertOutputCommand.NotifyCanExecuteChanged();
+        ToggleVersionDiffCommand.NotifyCanExecuteChanged();
     }
 
     void SetOutputSystem(string value)
@@ -374,7 +403,9 @@ public sealed partial class TranslateViewModel : Observable, IDisposable
         OnPropertyChanged(nameof(CanSpeak));
         OnPropertyChanged(nameof(StatusDisplay));
         OnPropertyChanged(nameof(CanRevertOutput));
+        OnPropertyChanged(nameof(VersionDiffVisible));
         RevertOutputCommand.NotifyCanExecuteChanged();
+        ToggleVersionDiffCommand.NotifyCanExecuteChanged();
     }
 
     partial void OnIsExtraBusyChanged(bool value) => OnPropertyChanged(nameof(ShowProgress));
@@ -440,6 +471,11 @@ public sealed partial class TranslateViewModel : Observable, IDisposable
         TranslitSource = entry.TranslitSource;
         TranslitTarget = entry.TranslitTarget;
         IsStale = false; // the restored output matches the restored source (shownSource set above)
+        OnPropertyChanged(nameof(CanRevertOutput));
+        OnPropertyChanged(nameof(VersionDiffVisible));
+        OnPropertyChanged(nameof(OriginalOutputText));
+        RevertOutputCommand.NotifyCanExecuteChanged();
+        ToggleVersionDiffCommand.NotifyCanExecuteChanged();
         Status = "Restored from history";
     }
 
@@ -454,10 +490,21 @@ public sealed partial class TranslateViewModel : Observable, IDisposable
         InsightsVisible = false;
         InsightsFailed = false;
         InsightsDescription = "";
+        ClearBackTranslationState();
+        ShowVersionDiff = false;
         Detected = "";
+        detectedLang = "";
         TranslitSource = "";
         TranslitTarget = "";
         IsError = false;
+    }
+
+    void ClearBackTranslationState()
+    {
+        BackTranslationVisible = false;
+        BackTranslationText = "";
+        BackTranslationFailed = false;
+        BackTranslationDescription = "";
     }
 
     // ---- translation -----------------------------------------------------
@@ -494,13 +541,16 @@ public sealed partial class TranslateViewModel : Observable, IDisposable
             Status = "Translating…";
             var outcome = await coordinator.TranslateAsync(text, from, to, Chrome.Tier,
                 soFar => { streamed = soFar; if (myRun == shown) SetOutputSystem(soFar); },
-                iso => { if (myRun == shown) Detected = $"Detected ({LanguageNames.Label(iso)})"; });
+                iso => { if (myRun == shown) { detectedLang = iso; Detected = $"Detected ({LanguageNames.Label(iso)})"; } });
             if (disposed || myRun != run) return; // a clear or profile swap superseded this run; its result belongs to nobody
             History.Refresh(); // the finished entry lands in the list even if the user moved on
             if (myRun != shown) return; // the panes show another entry now — leave them alone
             History.Current = outcome.Entry;
             OnPropertyChanged(nameof(CanRevertOutput));
+            OnPropertyChanged(nameof(VersionDiffVisible));
+            OnPropertyChanged(nameof(OriginalOutputText));
             RevertOutputCommand.NotifyCanExecuteChanged();
+            ToggleVersionDiffCommand.NotifyCanExecuteChanged();
             // A fresh result is what the panes and the star now show, so a row picked before the run no longer keeps the focus.
             History.SelectedEntry = null;
             History.SetSelection([]);
@@ -672,6 +722,56 @@ public sealed partial class TranslateViewModel : Observable, IDisposable
         }
     }
 
+    [RelayCommand]
+    public async Task BackTranslateAsync()
+    {
+        if (!NeedTranslation("back-translation", out var source, out var output, out var from, out var to)) return;
+        var effectiveFrom = from == "auto" && detectedLang.Length > 0 ? detectedLang : from;
+        var entry = History.Current;
+        BackTranslationVisible = true;
+        BackTranslationFailed = false;
+        BackTranslationText = "";
+        BackTranslationDescription = "Back-translating…";
+        Status = "Back-translating…";
+        extraBusyCount++;
+        IsExtraBusy = true;
+        try
+        {
+            var result = await BilledAsync(entry, source, output,
+                u => coordinator.BackTranslateAsync(source, output, effectiveFrom, to, u));
+            if (disposed) return;
+            if (!ReferenceEquals(entry, History.Current)) return;
+            var trimmed = result.Trim();
+            BackTranslationDescription = "";
+            BackTranslationText = trimmed;
+            BackTranslationVisible = trimmed.Length > 0;
+            Status = trimmed.Length > 0 ? "Back-translation ready" : "No back-translation returned";
+        }
+        catch (OperationCanceledException)
+        {
+            if (!disposed && ReferenceEquals(entry, History.Current))
+            {
+                BackTranslationDescription = "";
+                BackTranslationVisible = false;
+                Status = "Back-translation cancelled";
+            }
+        }
+        catch (Exception ex)
+        {
+            if (disposed || !ReferenceEquals(entry, History.Current)) return;
+            BackTranslationFailed = true;
+            BackTranslationDescription = ProviderErrors.StatusMessage(ex, "Back-translation", settings.Route(Chrome.Tier).BaseUrl);
+            Status = "Back-translation failed";
+            StatusDetail = ex.Message;
+            IsError = true;
+            StatusSettingsTab = ProviderErrors.SettingsTabFor(ex);
+        }
+        finally
+        {
+            if (--extraBusyCount == 0) IsExtraBusy = false;
+        }
+    }
+
     public async Task RunExtrasAsync()
     {
         await AlternativesAsync();
@@ -694,6 +794,7 @@ public sealed partial class TranslateViewModel : Observable, IDisposable
         if (IsBusy || string.IsNullOrEmpty(text)) return false;
         SetOutputSystem(text);
         outputDirty = false;
+        ClearBackTranslationState();
         History.SaveOutput(History.Current, text);
         Status = "Applied alternative";
         return true;
@@ -732,6 +833,7 @@ public sealed partial class TranslateViewModel : Observable, IDisposable
 
         SetOutputSystem(updated);
         outputDirty = false;
+        ClearBackTranslationState();
         History.SaveOutput(History.Current, updated);
         Status = statusMessage;
         return newCaret;
@@ -764,6 +866,7 @@ public sealed partial class TranslateViewModel : Observable, IDisposable
 
             SetOutputSystem(updated.Trim());
             outputDirty = false;
+            ClearBackTranslationState();
             History.SaveOutput(entry, OutputText);
             Status = "Applied variant";
             return true;
@@ -862,6 +965,9 @@ public sealed partial class TranslateViewModel : Observable, IDisposable
         InsightsDescription = "";
         History.SaveInsights(History.Current, []);
     }
+
+    [RelayCommand]
+    void CloseBackTranslation() => ClearBackTranslationState();
 
     bool NeedTranslation(string what, out string source, out string output, out string from, out string to)
     {

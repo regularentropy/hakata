@@ -66,6 +66,12 @@ public partial class TranslationWorkspace : UserControl
         await SafeUi.Guard(() => vm.CopyTextAsync(alt.Text));
     }
 
+    async void OnCopyBackTranslation(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is not TranslateViewModel vm || vm.BackTranslationText.Length == 0) return;
+        await SafeUi.Guard(() => vm.CopyTextAsync(vm.BackTranslationText));
+    }
+
     void OnOutputLostFocus(object? sender, RoutedEventArgs e)
     {
         if (DataContext is TranslateViewModel vm)

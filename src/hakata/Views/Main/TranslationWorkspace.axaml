@@ -3,6 +3,7 @@
              xmlns:c="using:Hakata.Controls"
              xmlns:models="using:Hakata.Models"
              xmlns:vm="using:Hakata.ViewModels"
+             x:Name="WorkspaceRoot"
              x:Class="Hakata.Views.Main.TranslationWorkspace"
              x:DataType="vm:TranslateViewModel"
              x:CompileBindings="True">
@@ -65,6 +66,10 @@
                             Command="{Binding RevertOutputCommand}" IsVisible="{Binding CanRevertOutput}"
                             ToolTip.Tip="Revert to the original translation"
                             AutomationProperties.Name="Revert to original translation"/>
+              <c:IconButton x:Name="VersionDiffButton" Icon="FileCompare" Classes="paneAction"
+                            Command="{Binding ToggleVersionDiffCommand}" IsVisible="{Binding CanRevertOutput}"
+                            ToolTip.Tip="Compare current translation with the original"
+                            AutomationProperties.Name="Compare with original translation"/>
               <c:IconButton x:Name="CopyButton" Icon="ContentCopy" Classes="paneAction"
                             Click="OnCopy" IsEnabled="{Binding HasOutput}"
                             ToolTip.Tip="Copy the translation to the clipboard (Ctrl+C on a selection)"
@@ -90,6 +95,10 @@
                             Command="{Binding InsightsCommand}" IsEnabled="{Binding ExtrasEnabled}"
                             ToolTip.Tip="Nuance variants for individual words"
                             AutomationProperties.Name="Word insights"/>
+              <c:IconButton x:Name="BackTranslateButton" Icon="Translate" Classes="paneAction"
+                            Command="{Binding BackTranslateCommand}" IsEnabled="{Binding ExtrasEnabled}"
+                            ToolTip.Tip="Back-translate result to the source language to verify meaning"
+                            AutomationProperties.Name="Back-translate result"/>
             </WrapPanel>
           </Grid>
         </Border>
@@ -124,11 +133,71 @@
                        ToolTip.Tip="The translation in Latin letters"
                        AutomationProperties.Name="Translation transliteration"/>
 
-            <Border x:Name="AlternativesPanel" Classes="card" Padding="12,10" IsVisible="{Binding AlternativesVisible}">
+            <Border x:Name="VersionDiffPanel" Classes="card" Padding="12,10" IsVisible="{Binding VersionDiffVisible}">
               <StackPanel Spacing="8">
                 <Grid ColumnDefinitions="*,Auto">
-                  <TextBlock Text="Alternative translations" Classes="title"/>
+                  <TextBlock Text="Changes from original" Classes="title"/>
                   <c:IconButton Grid.Column="1" Icon="Close" Classes="quiet" Padding="5,1" VerticalAlignment="Top"
+                                Command="{Binding CloseVersionDiffCommand}"
+                                ToolTip.Tip="Close version diff"
+                                AutomationProperties.Name="Close version diff"/>
+                </Grid>
+                <Border Background="{DynamicResource ChipBg}" CornerRadius="6" Padding="10,8">
+                  <c:DiffTextBlock x:Name="VersionDiffText"
+                                   OldText="{Binding OriginalOutputText}"
+                                   NewText="{Binding OutputText}"
+                                   ShowDiff="True"
+                                   Classes="body" TextWrapping="Wrap"
+                                   AutomationProperties.Name="Version diff"/>
+                </Border>
+              </StackPanel>
+            </Border>
+
+            <Border x:Name="BackTranslationPanel" Classes="card" Padding="12,10" IsVisible="{Binding BackTranslationVisible}">
+              <StackPanel Spacing="8">
+                <Grid ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="4">
+                  <TextBlock Text="Back-translation" Classes="title" VerticalAlignment="Center"/>
+                  <ToggleButton x:Name="BackTranslationDiffToggle" Grid.Column="1" Content="Diff vs source"
+                                IsChecked="{Binding ShowBackTranslationDiff, Mode=TwoWay}"
+                                Padding="8,2" FontSize="11" MinHeight="0" VerticalAlignment="Center"
+                                ToolTip.Tip="Highlight differences against the source text"
+                                AutomationProperties.Name="Toggle back-translation diff"/>
+                  <c:IconButton Grid.Column="2" Icon="ContentCopy" Classes="quiet" Padding="5,1" VerticalAlignment="Center"
+                                Click="OnCopyBackTranslation"
+                                IsEnabled="{Binding BackTranslationText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                                ToolTip.Tip="Copy the back-translation to the clipboard"
+                                AutomationProperties.Name="Copy back-translation"/>
+                  <c:IconButton Grid.Column="3" Icon="Close" Classes="quiet" Padding="5,1" VerticalAlignment="Center"
+                                Command="{Binding CloseBackTranslationCommand}"
+                                ToolTip.Tip="Close back-translation"
+                                AutomationProperties.Name="Close back-translation"/>
+                </Grid>
+                <TextBlock x:Name="BackTranslationDescription" Text="{Binding BackTranslationDescription}"
+                           Classes="small muted" TextWrapping="Wrap"
+                           Classes.error="{Binding BackTranslationFailed}"
+                           IsVisible="{Binding BackTranslationDescription, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
+                <Border Background="{DynamicResource ChipBg}" CornerRadius="6" Padding="10,8"
+                        IsVisible="{Binding BackTranslationText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+                  <c:DiffTextBlock x:Name="BackTranslationDiffText"
+                                   OldText="{Binding InputText}"
+                                   NewText="{Binding BackTranslationText}"
+                                   ShowDiff="{Binding ShowBackTranslationDiff}"
+                                   Classes="body" TextWrapping="Wrap"
+                                   AutomationProperties.Name="Back-translation result"/>
+                </Border>
+              </StackPanel>
+            </Border>
+
+            <Border x:Name="AlternativesPanel" Classes="card" Padding="12,10" IsVisible="{Binding AlternativesVisible}">
+              <StackPanel Spacing="8">
+                <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="4">
+                  <TextBlock Text="Alternative translations" Classes="title" VerticalAlignment="Center"/>
+                  <ToggleButton x:Name="AlternativesDiffToggle" Grid.Column="1" Content="Diff"
+                                IsChecked="{Binding ShowAlternativesDiff, Mode=TwoWay}"
+                                Padding="8,2" FontSize="11" MinHeight="0" VerticalAlignment="Center"
+                                ToolTip.Tip="Highlight differences against the current translation"
+                                AutomationProperties.Name="Toggle alternatives diff"/>
+                  <c:IconButton Grid.Column="2" Icon="Close" Classes="quiet" Padding="5,1" VerticalAlignment="Center"
                                 Command="{Binding CloseAlternativesCommand}"
                                 ToolTip.Tip="Close and do not keep these in history"
                                 AutomationProperties.Name="Close alternative translations"/>
@@ -142,7 +211,10 @@
                       <Border Background="{DynamicResource ChipBg}" CornerRadius="6" Padding="10,8" Margin="0,2">
                         <Grid ColumnDefinitions="*,Auto">
                           <StackPanel Spacing="2">
-                            <TextBlock Text="{Binding Text}" Classes="title" TextWrapping="Wrap"/>
+                            <c:DiffTextBlock OldText="{Binding #WorkspaceRoot.((vm:TranslateViewModel)DataContext).OutputText}"
+                                             NewText="{Binding Text}"
+                                             ShowDiff="{Binding #WorkspaceRoot.((vm:TranslateViewModel)DataContext).ShowAlternativesDiff}"
+                                             Classes="title" TextWrapping="Wrap"/>
                             <TextBlock Text="{Binding Explanation}" Classes="small" TextWrapping="Wrap"
                                        Foreground="{DynamicResource TextMuted}" IsVisible="{Binding HasExplanation}"/>
                           </StackPanel>

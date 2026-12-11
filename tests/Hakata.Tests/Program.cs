@@ -267,6 +267,34 @@ public class UiTests : SelfTestBase
         Assert.True(ok, $"popuptest: drop-down width spread {spread:0}px while scrolling");
     }
 
+    [AvaloniaFact]
+    public void DiffTextBlockTest()
+    {
+        var diff = new Hakata.Controls.DiffTextBlock
+        {
+            OldText = "Hello world",
+            NewText = "Hello brave world",
+            ShowDiff = true,
+        };
+        var window = new Window { Width = 400, Height = 200, Content = diff };
+        window.Show();
+        Pump(4);
+
+        Assert.NotNull(diff.Inlines);
+        Assert.True(diff.Inlines!.Count >= 3);
+        var addedRuns = diff.Inlines.OfType<Avalonia.Controls.Documents.Run>()
+            .Where(r => r.Text is not null && r.Text.Contains("brave") && r.Background is not null)
+            .ToList();
+        Assert.Single(addedRuns);
+
+        diff.ShowDiff = false;
+        Pump(2);
+        var plainRuns = diff.Inlines.OfType<Avalonia.Controls.Documents.Run>().ToList();
+        Assert.Single(plainRuns);
+        Assert.Equal("Hello brave world", plainRuns[0].Text);
+        window.Close();
+    }
+
     /// <summary>
     /// The update window: the view model's derived text (version chip, notes fallback and trim), then a
     /// live window proving the XAML builds a plain-text notes block bound to the release notes.
