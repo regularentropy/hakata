@@ -36,7 +36,7 @@ public partial class MainHeader : UserControl
     void OnModelButtonClick(object? sender, RoutedEventArgs e)
     {
         if (DataContext is TranslateViewModel vm)
-            _ = vm.LoadModelMenuAsync();
+            _ = SafeUi.Guard(vm.LoadModelMenuAsync);
     }
 
     void OnModelPicked(object? sender, RoutedEventArgs e)

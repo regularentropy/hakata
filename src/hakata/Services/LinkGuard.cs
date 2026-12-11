@@ -44,6 +44,7 @@ internal static class LinkGuard
                 await socket.ConnectAsync(new IPEndPoint(mapped, context.DnsEndPoint.Port), ct);
                 return new NetworkStream(socket, ownsSocket: true);
             }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { socket.Dispose(); throw; }
             catch (Exception e) { last = e; socket.Dispose(); }
         }
         if (!hadPublic)

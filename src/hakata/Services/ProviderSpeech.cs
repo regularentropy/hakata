@@ -158,10 +158,14 @@ public sealed partial class OpenAiCompatibleProvider
         var mime = res.Content.Headers.ContentType?.MediaType ?? "audio/mpeg";
         var body = await ProviderHttp.ReadBytesCappedAsync(res.Content, MaxSpeechBytes, ct);
         if (mime is not ("application/json" or "text/plain"))
+        {
+            if (body.Length == 0) throw new HttpRequestException("the provider returned empty audio");
             return (body, mime, await SynthesisCostAsync(route, text, reported: null, ct));
+        }
 
         var json = Encoding.UTF8.GetString(body);
         var envelope = await EnvelopeAsync(json, ct) ?? throw new HttpRequestException(ProviderHttp.Describe(json));
+        if (envelope.Audio.Length == 0) throw new HttpRequestException("the provider returned empty audio");
         return (envelope.Audio, envelope.MimeType, await SynthesisCostAsync(route, text, envelope.ReportedCost, ct));
     }
 

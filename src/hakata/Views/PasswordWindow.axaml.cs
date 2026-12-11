@@ -19,6 +19,8 @@ public partial class PasswordWindow : Window
     bool switchRequested;
     bool resetRequested;
 
+    public PasswordWindow() : this(setMode: false, tryUnlock: null) { }
+
     PasswordWindow(bool setMode, Func<string, bool>? tryUnlock, string? profileName = null, bool allowSwitchProfile = false, bool allowResetProfile = false)
     {
         this.setMode = setMode;
@@ -89,7 +91,7 @@ public partial class PasswordWindow : Window
         Close();
     }
 
-    async void OnResetProfile(object? sender, RoutedEventArgs e)
+    async void OnResetProfile(object? sender, RoutedEventArgs e) => await SafeUi.Guard(async () =>
     {
         var label = string.IsNullOrWhiteSpace(profileName) ? "this profile" : $"'{profileName}'";
         var confirmed = await ConfirmWindow.AskAsync(
@@ -101,7 +103,7 @@ public partial class PasswordWindow : Window
         resetRequested = true;
         completion.TrySetResult(null);
         Close();
-    }
+    });
 
     void OnCancel(object? sender, RoutedEventArgs e) => ModalUi.Cancel(this, completion);
 

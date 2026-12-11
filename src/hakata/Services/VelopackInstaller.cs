@@ -87,7 +87,7 @@ internal sealed class VelopackInstaller : IUpdateInstaller
     {
         if (Manager is not { } m) return null;
         // Velopack's check has no cancellation of its own; the token only shortens the wait
-        var info = await m.CheckForUpdatesAsync().WaitAsync(cancellationToken).ConfigureAwait(false);
+        var info = await WaitWithFaultObservation(m.CheckForUpdatesAsync(), cancellationToken).ConfigureAwait(false);
         lock (gate) lastInfo = info;
         return info?.TargetFullRelease.Version.ToString();
     }
@@ -100,7 +100,7 @@ internal sealed class VelopackInstaller : IUpdateInstaller
         lock (gate) info = lastInfo;
         if (info is null)
         {
-            info = await m.CheckForUpdatesAsync().WaitAsync(cancellationToken).ConfigureAwait(false);
+            info = await WaitWithFaultObservation(m.CheckForUpdatesAsync(), cancellationToken).ConfigureAwait(false);
             if (info is null) return null;
             lock (gate) lastInfo = info;
         }
@@ -161,6 +161,13 @@ internal sealed class VelopackInstaller : IUpdateInstaller
         {
             return UpdateOutcome.Failed;
         }
+    }
+
+    static Task<T> WaitWithFaultObservation<T>(Task<T> task, CancellationToken ct)
+    {
+        _ = task.ContinueWith(static t => _ = t.Exception, CancellationToken.None,
+            TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+        return task.WaitAsync(ct);
     }
 
     static bool IsElevated() =>

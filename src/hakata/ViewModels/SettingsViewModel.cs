@@ -16,7 +16,7 @@ namespace Hakata.ViewModels;
 /// The settings dialog: the speech and display fields and the save / cancel actions. The provider list
 /// lives in <see cref="ProvidersViewModel"/>, the model routing and efforts in <see cref="SlotsViewModel"/>.
 /// </summary>
-public sealed partial class SettingsViewModel : Observable
+public sealed partial class SettingsViewModel : Observable, IDisposable
 {
     readonly SettingsService settingsService;
     internal SettingsService Service => settingsService;
@@ -594,4 +594,10 @@ public sealed partial class SettingsViewModel : Observable
         .Select(h => new CustomHeader { Name = h.Name?.Trim() ?? "", Value = h.Value ?? "" })
         .Where(h => h.Name.Length > 0)
         .ToList();
+
+    public void Dispose()
+    {
+        Providers.CancelPending();
+        Glossary.Dispose();
+    }
 }

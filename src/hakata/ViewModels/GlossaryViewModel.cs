@@ -16,7 +16,7 @@ namespace Hakata.ViewModels;
 /// Structured glossary rules: "term -> fixed translation" and "do not translate", optionally scoped
 /// to a source/target language pair. Persisted per-profile in <see cref="TranslationOptions.Glossary"/>.
 /// </summary>
-public sealed partial class GlossaryViewModel : Observable
+public sealed partial class GlossaryViewModel : Observable, IDisposable
 {
     readonly SettingsService settingsService;
     readonly AppSettings settings;
@@ -248,5 +248,11 @@ public sealed partial class GlossaryViewModel : Observable
     {
         settingsService.TrySave("Could not save glossary: ", report);
         glossaryChanged?.Invoke();
+    }
+
+    public void Dispose()
+    {
+        foreach (var item in Items)
+            item.PropertyChanged -= OnEntryPropertyChanged;
     }
 }

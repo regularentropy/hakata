@@ -5,6 +5,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Documents;
 using Avalonia.Interactivity;
 using Avalonia.Media;
+using Hakata.Infrastructure;
 using Hakata.Services;
 using Hakata.ViewModels;
 
@@ -66,7 +67,7 @@ public partial class UpdaterWindow : Window
                 {
                     var link = new HyperlinkButton { Content = run.Text, Padding = new Thickness(0), Margin = new Thickness(0),
                         MinHeight = 0, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Bottom };
-                    link.Click += async (_, _) => await OpenLinkAsync(url);
+                    link.Click += async (_, _) => await SafeUi.Guard(() => OpenLinkAsync(url));
                     box.Inlines.Add(new InlineUIContainer(link));
                     continue;
                 }
@@ -92,7 +93,7 @@ public partial class UpdaterWindow : Window
     internal static void ShowFor(Window? owner, UpdateResponse update, AppMetadata metadata, Action<string>? ignore = null)
     {
         var window = new UpdaterWindow(new UpdateViewModel(update, metadata, ignore: ignore));
-        if (owner is not null) _ = window.ShowDialog(owner);
-        else window.Show();
+        if (owner is null) window.Show();
+        else if (owner.IsVisible) _ = SafeUi.Guard(() => window.ShowDialog(owner));
     }
 }

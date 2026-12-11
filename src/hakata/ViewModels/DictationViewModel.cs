@@ -16,7 +16,7 @@ namespace Hakata.ViewModels;
 /// Dictation: one button, two steps — the first press records, the second sends the recording
 /// to the provider, whose text lands in the source box.
 /// </summary>
-public sealed partial class DictationViewModel : Observable
+public sealed partial class DictationViewModel : Observable, IDisposable
 {
     readonly IAudioRecorder recorder;
     readonly ISpeechProvider provider;
@@ -186,5 +186,13 @@ public sealed partial class DictationViewModel : Observable
     public void Cancel()
     {
         try { cts?.Cancel(); } catch (ObjectDisposedException) { }
+    }
+
+    public void Dispose()
+    {
+        var prev = Interlocked.Exchange(ref cts, null);
+        if (prev is null) return;
+        try { prev.Cancel(); } catch (ObjectDisposedException) { }
+        prev.Dispose();
     }
 }

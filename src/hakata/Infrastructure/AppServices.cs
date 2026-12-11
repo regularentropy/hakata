@@ -93,6 +93,7 @@ public static class AppServices
                 await socket.ConnectAsync(new IPEndPoint(mapped, context.DnsEndPoint.Port), ct);
                 return new NetworkStream(socket, ownsSocket: true);
             }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { socket.Dispose(); throw; }
             catch (Exception e) { last = e; socket.Dispose(); }
         }
         throw last ?? new HttpRequestException($"no address resolved for {host}");

@@ -199,6 +199,7 @@ public partial class App : Application
             if (settingsService.Settings.IgnoredUpdateTag == update.Tag) return;
             await Dispatcher.UIThread.InvokeAsync(() =>
             {
+                if (!window.IsVisible || Application.Current is App { IsSwitching: true } or App { IsUpdating: true }) return;
                 window.ViewModel.Chrome.ShowUpdate(update.Tag);
                 UpdaterWindow.ShowFor(window, update, metadata, tag =>
                 {

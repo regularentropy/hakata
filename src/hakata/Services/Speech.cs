@@ -36,9 +36,10 @@ public sealed class MicrophoneRecorder : IAudioRecorder
     IWaveIn? device;
     MemoryStream? pcm;
     bool recording;
+    readonly Lock stateLock = new();
     readonly object bufferLock = new(); // NAudio's DataAvailable thread vs Stop()'s ToArray
 
-    public bool IsRecording => device is not null;
+    public bool IsRecording { get { lock (stateLock) return device is not null; } }
 
     /// <summary>Five minutes of 16 kHz mono 16-bit PCM; past that a take is clipped, never buffered whole.</summary>
     const int MaxPcm = SampleRate * 2 * 60 * 5;
@@ -55,40 +56,48 @@ public sealed class MicrophoneRecorder : IAudioRecorder
 
     public void Start()
     {
-        if (device is not null) return;
-        var buffer = new MemoryStream();
-        var mic = NewMic(new WaveFormat(SampleRate, Bits, Channels));
-        lock (bufferLock) recording = true;
-        mic.DataAvailable += (_, e) =>
+        lock (stateLock)
         {
-            lock (bufferLock)
+            if (device is not null) return;
+            var buffer = new MemoryStream();
+            var mic = NewMic(new WaveFormat(SampleRate, Bits, Channels));
+            lock (bufferLock) recording = true;
+            mic.DataAvailable += (_, e) =>
             {
-                if (!recording) return;
-                var room = MaxPcm - (int)buffer.Length;
-                if (room > 0) buffer.Write(e.Buffer, 0, Math.Min(e.BytesRecorded, room));
+                lock (bufferLock)
+                {
+                    if (!recording) return;
+                    var room = MaxPcm - (int)buffer.Length;
+                    if (room > 0) buffer.Write(e.Buffer, 0, Math.Min(e.BytesRecorded, room));
+                }
+            };
+            try
+            {
+                mic.StartRecording();
             }
-        };
-        try
-        {
-            mic.StartRecording();
+            catch
+            {
+                lock (bufferLock) recording = false;
+                mic.Dispose();
+                buffer.Dispose();
+                throw; // no device or no permission: the caller reports it, nothing is left half open
+            }
+            device = mic;
+            pcm = buffer;
         }
-        catch
-        {
-            lock (bufferLock) recording = false;
-            mic.Dispose();
-            buffer.Dispose();
-            throw; // no device or no permission: the caller reports it, nothing is left half open
-        }
-        device = mic;
-        pcm = buffer;
     }
 
     public byte[] Stop()
     {
-        var buffer = pcm;
-        var mic = device;
-        pcm = null;
-        device = null;
+        MemoryStream? buffer;
+        IWaveIn? mic;
+        lock (stateLock)
+        {
+            buffer = pcm;
+            mic = device;
+            pcm = null;
+            device = null;
+        }
         if (mic is null || buffer is null) return Wav.FromPcm([], SampleRate, Channels, Bits);
 
         try { mic.StopRecording(); } catch (Exception) { /* already stopped by the OS */ }
@@ -133,22 +142,22 @@ public sealed class SpeechPlayer : ISpeechPlayer
 
     public SpeechPlayer(AppSettings settings) => dir = AppSettings.Dir;
 
+    readonly SemaphoreSlim playLock = new(1, 1);
     readonly Lock gate = new();
     IWavePlayer? device;
+    ManualResetEventSlim? activeDone;
     bool stopped;
 
     public bool IsPlaying { get { lock (gate) return device is not null; } }
 
     public void Play(byte[] audio, string mimeType)
     {
-        lock (gate)
-        {
-            stopped = false;
-            try { device?.Stop(); } catch (Exception) { /* the device is already gone */ }
-        }
+        Stop();
+        playLock.Wait();
         var path = Path.Combine(dir, $"hakata-speech-{Guid.NewGuid():n}{Extension(mimeType)}");
         WaveStream? reader = null;
         IWavePlayer? output = null;
+        EventHandler<StoppedEventArgs>? onStopped = null;
         using var done = new ManualResetEventSlim();
         try
         {
@@ -161,12 +170,17 @@ public sealed class SpeechPlayer : ISpeechPlayer
             using (var file = new FileStream(path, options)) file.Write(audio);
             reader = OpenAudio(path); // inside the try so a bad clip still reaches the delete
             output = NewOut();
-            output.PlaybackStopped += (_, _) => done.Set();
+            onStopped = (_, _) =>
+            {
+                try { done.Set(); } catch (ObjectDisposedException) { }
+            };
+            output.PlaybackStopped += onStopped;
             lock (gate)
             {
-                if (stopped) return;
+                stopped = false;
                 // assigned before the Init/Play gap: a Stop landing in that window must not be lost
                 device = output;
+                activeDone = done;
             }
             output.Init(reader);
             lock (gate)
@@ -182,17 +196,22 @@ public sealed class SpeechPlayer : ISpeechPlayer
                     return;
                 }
             }
-            done.Wait(); // ends with the clip, or as soon as Stop reaches the device
+            var maxWait = TimeSpan.FromSeconds(Math.Clamp(reader.TotalTime.TotalSeconds + 30, 30, 600));
+            done.Wait(maxWait); // ends with the clip, on Stop, or if the audio driver drops PlaybackStopped
         }
         finally
         {
+            if (output is not null && onStopped is not null)
+                output.PlaybackStopped -= onStopped;
             lock (gate)
             {
-                device = null;
+                if (ReferenceEquals(device, output)) device = null;
+                if (ReferenceEquals(activeDone, done)) activeDone = null;
                 output?.Dispose();
             }
             reader?.Dispose();
             try { File.Delete(path); } catch (Exception) { /* the decoder still holds it; the app dir keeps it private */ }
+            playLock.Release();
         }
     }
 
@@ -202,6 +221,7 @@ public sealed class SpeechPlayer : ISpeechPlayer
         {
             stopped = true;
             try { device?.Stop(); } catch (Exception) { /* the device is already gone */ }
+            try { activeDone?.Set(); } catch (ObjectDisposedException) { }
         }
     }
 

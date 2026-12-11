@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
+using System.Threading;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Hakata.Models;
@@ -38,6 +39,7 @@ public sealed class History : IDisposable
     // never share tables; the anchor connection keeps it alive for the lifetime of this object
     readonly string memoryUri;
     readonly SqliteConnection anchor;
+    readonly Lock gate = new();
     bool writable = true;
     bool disposed;
     // set when the store was unlocked with a password (or a key was adopted from Settings)
@@ -71,6 +73,12 @@ public sealed class History : IDisposable
 
     public void Load()
     {
+        lock (gate) LoadCore();
+    }
+
+    void LoadCore()
+    {
+        if (disposed) return;
         var path = Path.Combine(dir, "history.db");
         // a root this user cannot write may be owned by another local user: read nothing from it
         // and touch nothing in it (Program.Main refuses such a root at startup; this guards direct loads)
@@ -148,20 +156,23 @@ public sealed class History : IDisposable
     /// loads with the unlocked key. The data key itself never changes, so nothing is re-encrypted.</summary>
     public bool LoadWithPassword(string password)
     {
-        if (!KeyFileIsPassword()) return false;
-        string header;
-        // the key file is a small wrap header; a huge one is refused before it is read
-        try { header = StoreFile.ReadAllTextCapped(HistoryCrypto.KeyPath(dir), StoreFile.MaxStoreBytes); }
-        catch (Exception) { return false; } // the key file vanished between the check and the read
-        var dek = HistoryCrypto.UnwrapPassword(header, password);
-        if (dek is null) return false;
-        dataKey = dek;
-        NeedsPassword = false;
-        RecoveryNotice = null;
-        Load();
-        // Load reports its own outcome: an unlocked key that fails the store's GCM tag (a key
-        // file from another profile) leaves a RecoveryNotice and must not read as success
-        return RecoveryNotice is null && !NeedsPassword;
+        lock (gate)
+        {
+            if (disposed || !KeyFileIsPassword()) return false;
+            string header;
+            // the key file is a small wrap header; a huge one is refused before it is read
+            try { header = StoreFile.ReadAllTextCapped(HistoryCrypto.KeyPath(dir), StoreFile.MaxStoreBytes); }
+            catch (Exception) { return false; } // the key file vanished between the check and the read
+            var dek = HistoryCrypto.UnwrapPassword(header, password);
+            if (dek is null) return false;
+            dataKey = dek;
+            NeedsPassword = false;
+            RecoveryNotice = null;
+            LoadCore();
+            // Load reports its own outcome: an unlocked key that fails the store's GCM tag (a key
+            // file from another profile) leaves a RecoveryNotice and must not read as success
+            return RecoveryNotice is null && !NeedsPassword;
+        }
     }
 
     bool KeyFileIsPassword() =>
@@ -302,15 +313,25 @@ public sealed class History : IDisposable
 
     public void Add(HistoryEntry entry)
     {
-        Entries.Insert(0, entry);
-        if (Entries.Count > Max) Entries.RemoveRange(Max, Entries.Count - Max);
-        Save();
+        bool saved;
+        lock (gate)
+        {
+            Entries.Insert(0, entry);
+            if (Entries.Count > Max) Entries.RemoveRange(Max, Entries.Count - Max);
+            saved = SaveCore();
+        }
+        if (saved) Changed?.Invoke();
     }
 
     public void Clear()
     {
-        Entries.Clear();
-        Save();
+        bool saved;
+        lock (gate)
+        {
+            Entries.Clear();
+            saved = SaveCore();
+        }
+        if (saved) Changed?.Invoke();
     }
 
     /// <summary>
@@ -320,13 +341,19 @@ public sealed class History : IDisposable
     /// </summary>
     public void Save()
     {
-        if (disposed) return;
+        bool saved;
+        lock (gate) saved = SaveCore();
+        if (saved) Changed?.Invoke();
+    }
+
+    bool SaveCore()
+    {
+        if (disposed) return false;
         if (!writable)
         {
             // a store that could not be read is not overwritten, but the mutation was still
             // attempted and Changed promises to fire after a failed save included
-            Changed?.Invoke();
-            return;
+            return true;
         }
         var path = Path.Combine(dir, "history.db");
         var tmpDir = Path.Combine(dir, ".tmp");
@@ -410,14 +437,18 @@ public sealed class History : IDisposable
         {
             StoreFile.DeleteQuietly(tmpPlain, tmpEnc, tmpCheck);
         }
-        Changed?.Invoke();
+        return true;
     }
 
     HistoryDbContext Open() => new(memoryUri);
 
     public void Dispose()
     {
-        disposed = true;
-        anchor.Dispose();
+        lock (gate)
+        {
+            if (disposed) return;
+            disposed = true;
+            anchor.Dispose();
+        }
     }
 }

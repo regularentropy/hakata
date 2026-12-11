@@ -12,8 +12,9 @@ namespace Hakata.Services;
 public sealed record TranslationOutcome(HistoryEntry Entry, TimeSpan Elapsed, TokenUsage Usage, bool Truncated = false);
 
 /// <summary>Owns the provider, the cancellation token of the current run, streaming coalescing and history.</summary>
-public sealed class TranslationCoordinator(ITranslationProvider provider, AppSettings settings, History history)
+public sealed class TranslationCoordinator(ITranslationProvider provider, AppSettings settings, History history) : IDisposable
 {
+    readonly Lock ctsLock = new();
     CancellationTokenSource? cts;
     CancellationTokenSource? auxCts;
     CancellationTokenSource? altCts;
@@ -67,13 +68,17 @@ public sealed class TranslationCoordinator(ITranslationProvider provider, AppSet
     /// <summary>Cancels whatever is running; the next run starts a fresh token.</summary>
     public void Cancel()
     {
-        cts?.Cancel();
-        auxCts?.Cancel();
-        altCts?.Cancel();
-        insightsCts?.Cancel();
-        applyInsightCts?.Cancel();
-        backTranslateCts?.Cancel();
+        CancellationTokenSource?[] snapshot;
+        lock (ctsLock)
+            snapshot = [cts, auxCts, altCts, insightsCts, applyInsightCts, backTranslateCts];
+        foreach (var item in snapshot)
+        {
+            if (item is null) continue;
+            try { item.Cancel(); } catch (ObjectDisposedException) { }
+        }
     }
+
+    public void Dispose() => Cancel();
 
     /// <summary>Streams the translation: <paramref name="onText"/> gets the whole text so far.</summary>
     public Task<TranslationOutcome> TranslateAsync(string text, string from, string to, QualityTier tier,
@@ -83,74 +88,103 @@ public sealed class TranslationCoordinator(ITranslationProvider provider, AppSet
     async Task<TranslationOutcome> TranslateCore(string text, string from, string to, QualityTier tier,
         Action<string> onText, Action<string>? onDetected)
     {
-        var ct = Begin();
-        var started = DateTime.UtcNow;
-        var resolvedFrom = from;
-        if (from == "auto")
+        using var runCts = Begin();
+        try
         {
-            TokenUsage? detected = null;
-            var iso = await provider.DetectAsync(text, ct, u => detected = u);
-            // the detect request is paid even when it answers nothing: it rides the run's entry
-            AddPendingUsage(detected ?? TokenUsage.EstimatedFor(text, ""));
-            if (iso != "auto")
+            var ct = runCts.Token;
+            var started = DateTime.UtcNow;
+            var resolvedFrom = from;
+            if (from == "auto")
             {
-                resolvedFrom = iso;
-                onDetected?.Invoke(iso);
+                TokenUsage? detected = null;
+                var iso = await provider.DetectAsync(text, ct, u => detected = u);
+                // the detect request is paid even when it answers nothing: it rides the run's entry
+                AddPendingUsage(detected ?? TokenUsage.EstimatedFor(text, ""));
+                if (iso != "auto")
+                {
+                    resolvedFrom = iso;
+                    onDetected?.Invoke(iso);
+                }
             }
-        }
 
-        var buffer = new StringBuilder();
-        var pending = new StringBuilder();
-        TokenUsage? reported = null;
-        var truncated = false;
-        var lastFlush = DateTime.UtcNow;
-        await foreach (var chunk in provider.TranslateAsync(text, from, to, settings.Options, tier, ct,
-            u => reported = u, cut => truncated = cut))
-        {
-            // the strip is per character, so nothing hidden survives even in a one-token chunk
-            pending.Append(TextRules.StripHidden(chunk));
-            // Coalesce model deltas: one callback per ~60ms instead of per token.
-            if ((DateTime.UtcNow - lastFlush).TotalMilliseconds < 60) continue;
+            var buffer = new StringBuilder();
+            var pending = new StringBuilder();
+            TokenUsage? reported = null;
+            var truncated = false;
+            var lastFlush = DateTime.UtcNow;
+            await foreach (var chunk in provider.TranslateAsync(text, from, to, settings.Options, tier, ct,
+                u => reported = u, cut => truncated = cut))
+            {
+                // the strip is per character, so nothing hidden survives even in a one-token chunk
+                pending.Append(TextRules.StripHidden(chunk));
+                // Coalesce model deltas: one callback per ~60ms instead of per token.
+                if ((DateTime.UtcNow - lastFlush).TotalMilliseconds < 60) continue;
+                buffer.Append(pending);
+                pending.Clear();
+                onText(buffer.ToString());
+                lastFlush = DateTime.UtcNow;
+            }
             buffer.Append(pending);
-            pending.Clear();
             onText(buffer.ToString());
-            lastFlush = DateTime.UtcNow;
-        }
-        buffer.Append(pending);
-        onText(buffer.ToString());
 
-        // providers that never send a usage chunk still get an honest, labelled estimate
-        var usage = reported ?? TokenUsage.EstimatedFor(text, buffer.ToString());
-        var entry = NewEntry(resolvedFrom, to, text, buffer.ToString(), usage);
-        history.Add(entry);
-        return new TranslationOutcome(entry, DateTime.UtcNow - started, usage, truncated);
+            // providers that never send a usage chunk still get an honest, labelled estimate
+            var usage = reported ?? TokenUsage.EstimatedFor(text, buffer.ToString());
+            var entry = NewEntry(resolvedFrom, to, text, buffer.ToString(), usage);
+            history.Add(entry);
+            return new TranslationOutcome(entry, DateTime.UtcNow - started, usage, truncated);
+        }
+        finally
+        {
+            EndSlot(ref cts, runCts);
+        }
     }
 
     public Task<(string Description, List<Alternative> Items)> AlternativesAsync(
         string source, string existing, string from, string to, Action<TokenUsage>? onUsage = null) =>
-        TrackAsync(() => provider.AlternativesAsync(source, existing, from, to, BeginExtra(ref altCts), onUsage));
+        TrackAsync(async () =>
+        {
+            using var runCts = BeginExtra(ref altCts);
+            try { return await provider.AlternativesAsync(source, existing, from, to, runCts.Token, onUsage); }
+            finally { EndSlot(ref altCts, runCts); }
+        });
 
     public Task<List<WordInsight>> InsightsAsync(string source, string output, string from, string to, Action<TokenUsage>? onUsage = null) =>
-        TrackAsync(() => provider.InsightsAsync(source, output, from, to, BeginExtra(ref insightsCts), onUsage));
+        TrackAsync(async () =>
+        {
+            using var runCts = BeginExtra(ref insightsCts);
+            try { return await provider.InsightsAsync(source, output, from, to, runCts.Token, onUsage); }
+            finally { EndSlot(ref insightsCts, runCts); }
+        });
 
     public Task<string> ApplyInsightAsync(string source, string existing, string sourceWord, string currentPhrase, string chosenVariant,
         string from, string to, Action<TokenUsage>? onUsage = null) =>
-        TrackAsync(() => provider.ApplyInsightAsync(source, existing, sourceWord, currentPhrase, chosenVariant, from, to, BeginExtra(ref applyInsightCts), onUsage));
+        TrackAsync(async () =>
+        {
+            using var runCts = BeginExtra(ref applyInsightCts);
+            try { return await provider.ApplyInsightAsync(source, existing, sourceWord, currentPhrase, chosenVariant, from, to, runCts.Token, onUsage); }
+            finally { EndSlot(ref applyInsightCts, runCts); }
+        });
 
     public Task<string> BackTranslateAsync(string source, string translation, string from, string to, Action<TokenUsage>? onUsage = null) =>
-        TrackAsync(() => provider.BackTranslateAsync(source, translation, from, to, BeginExtra(ref backTranslateCts), onUsage));
+        TrackAsync(async () =>
+        {
+            using var runCts = BeginExtra(ref backTranslateCts);
+            try { return await provider.BackTranslateAsync(source, translation, from, to, runCts.Token, onUsage); }
+            finally { EndSlot(ref backTranslateCts, runCts); }
+        });
 
     /// <summary>
     /// Runs beside a finished translation, so it gets its own token: a new run would cancel
     /// a translation the user started meanwhile.
     /// </summary>
     public Task<(string Source, string Translation)> TransliterationAsync(
-        string source, string output, string from, string to, Action<TokenUsage>? onUsage = null)
-    {
-        auxCts?.Cancel();
-        auxCts = new CancellationTokenSource();
-        return TrackAsync(() => provider.TransliterationAsync(source, output, from, to, auxCts.Token, onUsage));
-    }
+        string source, string output, string from, string to, Action<TokenUsage>? onUsage = null) =>
+        TrackAsync(async () =>
+        {
+            using var runCts = BeginExtra(ref auxCts);
+            try { return await provider.TransliterationAsync(source, output, from, to, runCts.Token, onUsage); }
+            finally { EndSlot(ref auxCts, runCts); }
+        });
 
     /// <summary>Keeps a cancelled run's partial output instead of dropping what the user already sees.</summary>
     public HistoryEntry Commit(string text, string output, string from, string to, TokenUsage? usage = null)
@@ -212,22 +246,45 @@ public sealed class TranslationCoordinator(ITranslationProvider provider, AppSet
         };
     }
 
-    CancellationToken Begin()
+    CancellationTokenSource Begin()
     {
-        cts?.Cancel();
-        cts = new CancellationTokenSource();
-        altCts?.Cancel();
-        insightsCts?.Cancel();
-        applyInsightCts?.Cancel();
-        backTranslateCts?.Cancel();
-        return cts.Token;
+        var next = new CancellationTokenSource();
+        CancellationTokenSource?[] toCancel;
+        lock (ctsLock)
+        {
+            toCancel = [cts, altCts, insightsCts, applyInsightCts, backTranslateCts];
+            cts = next;
+        }
+        foreach (var prev in toCancel)
+        {
+            if (prev is null) continue;
+            try { prev.Cancel(); } catch (ObjectDisposedException) { }
+        }
+        return next;
     }
 
     /// <summary>A fresh token for one extra request; restarting the same extra cancels its previous one.</summary>
-    static CancellationToken BeginExtra(ref CancellationTokenSource? slot)
+    CancellationTokenSource BeginExtra(ref CancellationTokenSource? slot)
     {
-        slot?.Cancel();
-        slot = new CancellationTokenSource();
-        return slot.Token;
+        var next = new CancellationTokenSource();
+        CancellationTokenSource? prev;
+        lock (ctsLock)
+        {
+            prev = slot;
+            slot = next;
+        }
+        if (prev is not null)
+        {
+            try { prev.Cancel(); } catch (ObjectDisposedException) { }
+        }
+        return next;
+    }
+
+    void EndSlot(ref CancellationTokenSource? slot, CancellationTokenSource current)
+    {
+        lock (ctsLock)
+        {
+            if (ReferenceEquals(slot, current)) slot = null;
+        }
     }
 }

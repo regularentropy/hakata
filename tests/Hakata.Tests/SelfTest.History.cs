@@ -872,5 +872,55 @@ public partial class SelfTest
         }
     }
 
+    /// <summary>IsPasswordKeyFile must treat oversized or unreadable key files as non-password instead of throwing.</summary>
+    [Fact]
+    public void IsPasswordKeyFileHandlesOversizedAndLocked()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "hakata-test-" + Guid.NewGuid().ToString("n"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var keyPath = HistoryCrypto.KeyPath(dir);
+            using (var fs = new FileStream(keyPath, FileMode.Create, FileAccess.Write, FileShare.None))
+                fs.SetLength(StoreFile.MaxStoreBytes + 1024);
+            Assert.False(HistoryCrypto.IsPasswordKeyFile(dir), "oversized history.key returns false");
+
+            File.WriteAllText(keyPath, "pwd:v1:abc");
+            using (var locked = new FileStream(keyPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+                Assert.False(HistoryCrypto.IsPasswordKeyFile(dir), "locked history.key returns false");
+        }
+        finally
+        {
+            try { Directory.Delete(dir, true); } catch (Exception) { }
+        }
+    }
+
+    /// <summary>Concurrent Add and Save calls on History must not throw collection-modified or SQLite anchor races.</summary>
+    [Fact]
+    public async Task HistoryConcurrentAddAndSave()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "hakata-test-" + Guid.NewGuid().ToString("n"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            using var h = new History(dir);
+            h.Load();
+            var workers = Enumerable.Range(0, 4).Select(w => Task.Run(() =>
+            {
+                for (var i = 0; i < 10; i++)
+                {
+                    h.Add(new HistoryEntry { From = "en", To = "de", Source = $"s-{w}-{i}", Output = $"o-{w}-{i}" });
+                    h.Save();
+                }
+            })).ToArray();
+            await Task.WhenAll(workers);
+            Assert.Equal(40, h.Entries.Count);
+        }
+        finally
+        {
+            try { Directory.Delete(dir, true); } catch (Exception) { }
+        }
+    }
+
     // ---- end to end against a local mock endpoint ------------------------
 }

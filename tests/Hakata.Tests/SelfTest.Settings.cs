@@ -2662,6 +2662,69 @@ public partial class SelfTest
         }
     }
 
+    /// <summary>EncryptPlaintextIfPresent must remain a no-op when settings.json is locked.</summary>
+    [Fact]
+    public void SettingsEncryptPlaintextHandlesLockedFile()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "hakata-test-" + Guid.NewGuid().ToString("n"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var path = Path.Combine(dir, "settings.json");
+            File.WriteAllText(path, "{}");
+            var key = new byte[32];
+            using var locked = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+            SettingsService.EncryptPlaintextIfPresent(dir, key);
+        }
+        finally
+        {
+            try { Directory.Delete(dir, true); } catch (Exception) { }
+        }
+    }
+
+    /// <summary>GlossaryViewModel.Dispose unsubscribes from GlossaryEntry.PropertyChanged.</summary>
+    [Fact]
+    public void GlossaryViewModelDisposeUnsubscribes()
+    {
+        var settings = new AppSettings();
+        var entry = new GlossaryEntry { Source = "API", Target = "API", Enabled = true };
+        settings.Options.Glossary.Add(entry);
+        var changes = 0;
+        var vm = new GlossaryViewModel(new SettingsService(settings), glossaryChanged: () => changes++);
+        entry.Enabled = false;
+        Assert.Equal(1, changes);
+        vm.Dispose();
+        entry.Enabled = true;
+        Assert.Equal(1, changes);
+    }
+
+    /// <summary>Concurrent catalog cache reads and writes must not throw.</summary>
+    [Fact]
+    public async Task SettingsServiceCatalogCacheThreadSafety()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "hakata-test-" + Guid.NewGuid().ToString("n"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var settings = new AppSettings { PersistenceDisabled = true };
+            var svc = new SettingsService(settings);
+            var tasks = Enumerable.Range(0, 6).Select(i => Task.Run(() =>
+            {
+                for (var j = 0; j < 20; j++)
+                {
+                    svc.SetCachedCatalogs($"https://api{i}.example.com/v1", $"key-{j % 3}",
+                        new SettingsService.CachedCatalogs([new ModelListing("m1", 0, 0)], [], [], DateTimeOffset.UtcNow));
+                    _ = svc.GetCachedCatalogs($"https://api{i}.example.com/v1", $"key-{j % 3}");
+                }
+            })).ToArray();
+            await Task.WhenAll(tasks);
+        }
+        finally
+        {
+            try { Directory.Delete(dir, true); } catch (Exception) { }
+        }
+    }
+
     sealed class CaptureHandler(Func<HttpRequestMessage, Task<HttpResponseMessage>> respond) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>

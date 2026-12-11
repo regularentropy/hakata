@@ -98,6 +98,22 @@ public class ModelPicker : AutoCompleteBox
         UpdateButtons();
     }
 
+    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnAttachedToVisualTree(e);
+        if (watchedItems is not null)
+        {
+            watchedItems.CollectionChanged -= OnItemsChanged;
+            watchedItems.CollectionChanged += OnItemsChanged;
+        }
+    }
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        if (watchedItems is not null) watchedItems.CollectionChanged -= OnItemsChanged;
+        base.OnDetachedFromVisualTree(e);
+    }
+
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         base.OnPropertyChanged(change);
@@ -214,7 +230,8 @@ public class ModelPicker : AutoCompleteBox
         if (list is null) return;
         var width = cachedDropWidth ??= MeasureLongestWidth();
         // Lock Width as well as MinWidth so realizing wider items while scrolling never resizes the popup.
-        var clamped = Math.Clamp(width, Bounds.Width, MaxDropDownWidth);
+        var min = Math.Min(Bounds.Width, MaxDropDownWidth);
+        var clamped = Math.Clamp(width, min, MaxDropDownWidth);
         list.Width = clamped;
         list.MinWidth = clamped;
         list.MaxWidth = MaxDropDownWidth;

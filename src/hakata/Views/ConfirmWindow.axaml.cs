@@ -12,6 +12,8 @@ public partial class ConfirmWindow : Window
 {
     internal readonly TaskCompletionSource<bool?> completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
+    public ConfirmWindow() : this("", "", "Confirm") { }
+
     ConfirmWindow(string title, string message, string okText)
     {
         InitializeComponent();

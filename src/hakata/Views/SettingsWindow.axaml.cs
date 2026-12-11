@@ -42,7 +42,7 @@ public partial class SettingsWindow : Window
             _ = SafeUi.Guard(ConfirmDiscardAsync);
         };
         // closing abandons the view model; its pending probe must not keep running past the dialog
-        Closed += (_, _) => viewModel.Providers.CancelPending();
+        Closed += (_, _) => viewModel.Dispose();
         AddHandler(KeyDownEvent, OnKeyDown, RoutingStrategies.Tunnel);
 
         // a click or Down opens any picker, including the provider rows a template builds; tabbing

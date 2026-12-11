@@ -86,11 +86,8 @@ internal static class HistoryCrypto
 
     /// <summary>True when the key file in <paramref name="dir"/> is password-wrapped. The key file is a
     /// small header; a huge one is refused before it is read (treated as unreadable, i.e. not a password file).</summary>
-    public static bool IsPasswordKeyFile(string dir, string fileName = "history.key")
-    {
-        var path = KeyPath(dir, fileName);
-        return File.Exists(path) && IsPasswordHeader(StoreFile.ReadAllTextCapped(path, StoreFile.MaxStoreBytes));
-    }
+    public static bool IsPasswordKeyFile(string dir, string fileName = "history.key") =>
+        ReadKey(dir, fileName).Kind == KeyKind.Password;
 
     public static KeyRead ReadKey(string dir, string fileName = "history.key")
     {

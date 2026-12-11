@@ -917,4 +917,32 @@ public partial class SelfTest
         }
         finally { try { Directory.Delete(dir, true); } catch (Exception) { } }
     }
+
+    /// <summary>Zero-byte TTS audio responses must throw instead of poisoning the sound cache.</summary>
+    [Fact]
+    public async Task SpeakRejectsEmptyAudio()
+    {
+        var settings = new AppSettings
+        {
+            Providers = [new ProviderConfig { Name = "p", BaseUrl = "https://api.example.com/v1", ApiKey = "test-key", Model = "mock" }],
+        };
+        using var rawHttp = new HttpClient(new EmptyAudioHandler("audio/mpeg", []));
+        var rawProvider = new OpenAiCompatibleProvider(rawHttp, settings);
+        await Assert.ThrowsAsync<HttpRequestException>(() => rawProvider.SpeakAsync("Hallo", CancellationToken.None));
+
+        using var jsonHttp = new HttpClient(new EmptyAudioHandler("application/json",
+            Encoding.UTF8.GetBytes("{\"b64_json\":\"\"}")));
+        var jsonProvider = new OpenAiCompatibleProvider(jsonHttp, settings);
+        await Assert.ThrowsAsync<HttpRequestException>(() => jsonProvider.SpeakAsync("Hallo", CancellationToken.None));
+    }
+
+    sealed class EmptyAudioHandler(string mediaType, byte[] body) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var res = new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(body) };
+            res.Content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue(mediaType);
+            return Task.FromResult(res);
+        }
+    }
 }

@@ -29,7 +29,12 @@ class Program
     internal static void RaiseInstance(string dir)
     {
         if (!OperatingSystem.IsWindows()) return;
-        try { EventWaitHandle.OpenExisting(ShowEventNameFor(dir)).Set(); } catch (Exception) { }
+        try
+        {
+            using var ev = EventWaitHandle.OpenExisting(ShowEventNameFor(dir));
+            ev.Set();
+        }
+        catch (Exception) { }
     }
 
     /// <summary>Owns the single-instance guard of the active profile's dir; swappable at runtime

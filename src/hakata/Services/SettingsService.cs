@@ -5,6 +5,7 @@ using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Threading;
 using Hakata.Infrastructure;
 using Hakata.Models;
 
@@ -23,6 +24,7 @@ public sealed class SettingsService
     readonly string dir = AppSettings.Dir;
     readonly string filePath = AppSettings.FilePath;
     readonly string cachePath;
+    readonly Lock cacheLock = new();
     readonly Dictionary<(string Url, string KeyHash), CachedCatalogs> catalogCache = new();
     bool cacheLoaded;
     byte[]? dek;
@@ -67,14 +69,22 @@ public sealed class SettingsService
 
     internal CachedCatalogs? GetCachedCatalogs(string url, string apiKey)
     {
-        EnsureDiskCacheLoaded();
-        return catalogCache.TryGetValue((NormalizeCacheUrl(url), HashKey(apiKey)), out var cached) ? cached : null;
+        var key = (NormalizeCacheUrl(url), HashKey(apiKey));
+        lock (cacheLock)
+        {
+            EnsureDiskCacheLoadedLocked();
+            return catalogCache.TryGetValue(key, out var cached) ? cached : null;
+        }
     }
 
     internal void SetCachedCatalogs(string url, string apiKey, CachedCatalogs catalogs)
     {
-        EnsureDiskCacheLoaded();
-        catalogCache[(NormalizeCacheUrl(url), HashKey(apiKey))] = catalogs;
+        var key = (NormalizeCacheUrl(url), HashKey(apiKey));
+        lock (cacheLock)
+        {
+            EnsureDiskCacheLoadedLocked();
+            catalogCache[key] = catalogs;
+        }
         SaveDiskCache();
     }
 
@@ -83,7 +93,7 @@ public sealed class SettingsService
     static string HashKey(string apiKey) =>
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(apiKey.Trim())));
 
-    void EnsureDiskCacheLoaded()
+    void EnsureDiskCacheLoadedLocked()
     {
         if (cacheLoaded) return;
         cacheLoaded = true;
@@ -115,10 +125,10 @@ public sealed class SettingsService
         if (Settings.PersistenceDisabled || !Directory.Exists(dir)) return;
         try
         {
-            var payload = new DiskCatalogCache
+            List<DiskCatalogEntry> entries;
+            lock (cacheLock)
             {
-                Version = 1,
-                Entries = catalogCache
+                entries = catalogCache
                     .OrderByDescending(kv => kv.Value.FetchedAtUtc)
                     .Take(MaxCatalogCacheEntries)
                     .Select(kv => new DiskCatalogEntry
@@ -130,7 +140,12 @@ public sealed class SettingsService
                         Speech = kv.Value.Speech.ToList(),
                         Sound = kv.Value.Sound.ToList(),
                     })
-                    .ToList(),
+                    .ToList();
+            }
+            var payload = new DiskCatalogCache
+            {
+                Version = 1,
+                Entries = entries,
             };
             var json = JsonSerializer.SerializeToUtf8Bytes(payload, AppJson.Options);
             StoreFile.WriteAtomic(cachePath, tmp => StoreFile.WriteRestrictedBytes(tmp, json));
@@ -149,9 +164,9 @@ public sealed class SettingsService
     internal static void EncryptPlaintextIfPresent(string profileDir, byte[] key)
     {
         var path = Path.Combine(profileDir, "settings.json");
-        if (!File.Exists(path) || HistoryCrypto.IsEncryptedAt(path)) return;
         try
         {
+            if (!File.Exists(path) || HistoryCrypto.IsEncryptedAt(path)) return;
             var bytes = StoreFile.ReadAllBytesCapped(path, StoreFile.MaxStoreBytes);
             var settings = JsonSerializer.Deserialize<AppSettings>(bytes, AppJson.Options);
             if (settings is null) return;
