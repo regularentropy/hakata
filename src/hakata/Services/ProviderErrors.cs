@@ -59,5 +59,14 @@ internal static class ProviderErrors
     static string Host(string url) =>
         Uri.TryCreate(url, UriKind.Absolute, out var uri) && uri.Host.Length > 0 ? uri.Host : Clip(url);
 
-    static string Clip(string url) => url.Length <= 80 ? url : url[..79] + "…";
+    // Strip query, fragment, and userinfo before placing a URL in a user-facing status line.
+    static string Clip(string url)
+    {
+        if (Uri.TryCreate(url, UriKind.Absolute, out var uri))
+        {
+            var b = new UriBuilder(uri) { Query = "", Fragment = "", UserName = "", Password = "" };
+            url = b.Uri.ToString().TrimEnd('/');
+        }
+        return url.Length <= 80 ? url : url[..79] + "…";
+    }
 }

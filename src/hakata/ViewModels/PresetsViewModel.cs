@@ -277,26 +277,40 @@ public sealed partial class PresetsViewModel : Observable
 
     public string ToJson() => JsonSerializer.Serialize(Items, AppJson.Options);
 
+    const int MaxImportEntries = 500;
+
     /// <summary>Adds entries whose id is unknown and whose name is free (ignore case); returns how many landed.</summary>
     public int MergeJson(string json)
     {
         TranslationPreset[] entries;
         try { entries = JsonSerializer.Deserialize<TranslationPreset[]>(json, AppJson.Options) ?? []; }
         catch (JsonException) { return 0; } // garbage in, nothing merged
+        var existingIds = settings.Options.Presets
+            .Where(p => !string.IsNullOrEmpty(p.Id))
+            .Select(p => p.Id)
+            .ToHashSet(StringComparer.Ordinal);
+        var existingNames = settings.Options.Presets
+            .Where(p => !string.IsNullOrWhiteSpace(p.Name))
+            .Select(p => p.Name)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
         var added = 0;
         foreach (var entry in entries)
         {
+            if (added >= MaxImportEntries) break;
             if (entry is null) continue;
             // a nameless entry cannot be shown in the picker and Normalize drops it on the next load, so it is not merged at all
             if (string.IsNullOrWhiteSpace(entry.Name)) continue;
-            if (entry.Id.Length > 0 && settings.Options.Presets.Any(p => p.Id == entry.Id)) continue;
-            if (settings.Options.Presets.Any(p => string.Equals(p.Name, entry.Name, StringComparison.OrdinalIgnoreCase))) continue;
-            if (entry.Id.Length == 0) entry.Id = Guid.NewGuid().ToString("n");
+            var id = entry.Id ?? "";
+            if (id.Length > 0 && existingIds.Contains(id)) continue;
+            if (!existingNames.Add(entry.Name)) continue;
+            if (id.Length == 0) id = Guid.NewGuid().ToString("n");
+            entry.Id = id;
+            existingIds.Add(id);
             settings.Options.Presets.Add(entry);
             Items.Add(entry);
             added++;
         }
-        TrySave();
+        if (added > 0) TrySave();
         return added;
     }
 

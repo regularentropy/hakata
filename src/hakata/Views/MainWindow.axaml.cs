@@ -268,6 +268,19 @@ public partial class MainWindow : Window, TranslateViewModel.IKeyboardHost
         });
     }
 
+    static bool IsSymlink(string path)
+    {
+        try
+        {
+            var info = new FileInfo(path);
+            return info.LinkTarget is not null || (info.Attributes & FileAttributes.ReparsePoint) != 0;
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
+
     async Task LoadDroppedFileAsync(IStorageItem item)
     {
         if (item is not IStorageFile file) return;
@@ -276,7 +289,15 @@ public partial class MainWindow : Window, TranslateViewModel.IKeyboardHost
             string text;
             var localPath = file.TryGetLocalPath();
             if (localPath is not null)
+            {
+                if (IsSymlink(localPath))
+                {
+                    ViewModel.Status = $"{file.Name} is a symbolic link and will not be opened";
+                    ViewModel.IsError = true;
+                    return;
+                }
                 text = await StoreFile.ReadAllTextCappedAsync(localPath, MaxDropBytes);
+            }
             else
             {
                 await using var stream = await file.OpenReadAsync();

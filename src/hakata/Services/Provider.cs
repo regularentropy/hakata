@@ -57,6 +57,10 @@ public sealed partial class OpenAiCompatibleProvider(HttpClient http, AppSetting
     /// Settable so tests can shorten it.</summary>
     internal TimeSpan StreamIdleTimeout { get; set; } = ProviderHttp.StreamIdle;
 
+    /// <summary>Aggregate wall-clock deadline for one SSE stream (default <see cref="ProviderHttp.StreamDeadline"/>):
+    /// caps a drip-fed stream that keeps resetting the per-read idle timer. Settable so tests can shorten it.</summary>
+    internal TimeSpan StreamDeadline { get; set; } = ProviderHttp.StreamDeadline;
+
     public async IAsyncEnumerable<string> TranslateAsync(string text, string from, string to,
         TranslationOptions options, QualityTier tier, [EnumeratorCancellation] CancellationToken ct,
         Action<TokenUsage>? onUsage = null, Action<bool>? onCut = null)
@@ -204,21 +208,39 @@ public sealed partial class OpenAiCompatibleProvider(HttpClient http, AppSetting
         [EnumeratorCancellation] CancellationToken ct, Action<TokenUsage>? onUsage = null, Action<bool>? onCut = null)
     {
         using var res = await SendPayloadAsync(route, system, user, temperature, stream: true, ct);
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        deadline.CancelAfter(StreamDeadline);
 
         var finish = "";
         var done = false;
-        await using var stream = await res.Content.ReadAsStreamAsync(ct);
+        await using var stream = await res.Content.ReadAsStreamAsync(deadline.Token);
         using var reader = new StreamReader(stream, Encoding.UTF8);
-        await foreach (var maybe in ProviderHttp.ReadLines(reader, ProviderHttp.MaxSseLine, ct, StreamIdleTimeout))
+        var lines = ProviderHttp.ReadLines(reader, ProviderHttp.MaxSseLine, deadline.Token, StreamIdleTimeout).GetAsyncEnumerator(deadline.Token);
+        try
         {
-            // an overlong line means a broken or hostile endpoint: the stream is taken as cut
-            if (maybe is not { } line) { onCut?.Invoke(true); yield break; }
-            // the last chunk carries the billing counters, but can also carry text — parse both in one JSON pass
-            var parsed = SseParser.ParseLine(line);
-            if (parsed.Usage is { } usage) onUsage?.Invoke(usage);
-            if (parsed.IsDone) { done = true; break; } // [DONE] is terminal: what follows is not part of the answer
-            if (parsed.Delta is { Length: > 0 } delta) yield return delta;
-            if (parsed.FinishReason is { Length: > 0 } reason) finish = reason;
+            while (true)
+            {
+                bool hasNext;
+                try { hasNext = await lines.MoveNextAsync(); }
+                catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+                {
+                    throw new HttpRequestException($"the stream exceeded its {StreamDeadline.TotalSeconds:0.##}s deadline");
+                }
+                if (!hasNext) break;
+                var maybe = lines.Current;
+                // an overlong line means a broken or hostile endpoint: the stream is taken as cut
+                if (maybe is not { } line) { onCut?.Invoke(true); yield break; }
+                // the last chunk carries the billing counters, but can also carry text — parse both in one JSON pass
+                var parsed = SseParser.ParseLine(line);
+                if (parsed.Usage is { } usage) onUsage?.Invoke(usage);
+                if (parsed.IsDone) { done = true; break; } // [DONE] is terminal: what follows is not part of the answer
+                if (parsed.Delta is { Length: > 0 } delta) yield return delta;
+                if (parsed.FinishReason is { Length: > 0 } reason) finish = reason;
+            }
+        }
+        finally
+        {
+            await lines.DisposeAsync();
         }
         onCut?.Invoke(SseParser.StreamWasCut(done, finish));
     }

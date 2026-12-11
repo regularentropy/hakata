@@ -408,4 +408,98 @@ public partial class SelfTest
         var ready = new UpdateViewModel(release, meta, new FakeInstaller(true, true), ignore: t => ignored = t);
         ready.IgnoreOrDiscardCommand.Execute(null);
         Assert.True(ignored == "9.9.9", "ignore records the release tag");
-    }}
+    }
+
+    /// <summary>A base URL that already ends in /chat/completions must still lose any query string
+    /// or fragment before being returned as the request endpoint, and error messages must strip
+    /// query/userinfo/fragment before showing a URL in the status line.</summary>
+    [Fact]
+    public void SecurityEndpointStripsQueryAndRedactsErrors()
+    {
+        const string token = "test-url-token-0001";
+        Assert.Equal("https://h/v1/chat/completions", ProviderUrls.Endpoint("https://h/v1/chat/completions"));
+        Assert.Equal("https://h/chat/completions", ProviderUrls.Endpoint("https://h/chat/completions"));
+        Assert.Equal("https://h/v1/chat/completions", ProviderUrls.Endpoint("https://h/v1?api_key=" + token + "/chat/completions"));
+        Assert.Equal("https://h/v1/chat/completions", ProviderUrls.Endpoint("https://h/v1/chat/completions?api_key=" + token));
+        Assert.Equal("https://h/v1/chat/completions", ProviderUrls.Endpoint("https://h/v1/chat/completions#" + token));
+        Assert.Equal("https://h/v1/chat/completions", ProviderUrls.Endpoint("https://h/v1%3Fapi_key=" + token + "/chat/completions"));
+
+        var notFound = new HttpRequestException("404", null, HttpStatusCode.NotFound);
+        var msg = ProviderErrors.StatusMessage(notFound, "Translate", "https://user:pass@h/v1/chat/completions?api_key=" + token + "#frag");
+        Assert.DoesNotContain(token, msg, StringComparison.Ordinal);
+        Assert.DoesNotContain("api_key", msg, StringComparison.Ordinal);
+        Assert.DoesNotContain("user:pass", msg, StringComparison.Ordinal);
+        Assert.Contains("https://h/v1/chat/completions", msg, StringComparison.Ordinal);
+    }
+
+    /// <summary>Catalog parsing and preset/glossary JSON imports must deduplicate in linear time,
+    /// handle null IDs without throwing, and cap oversized import lists.</summary>
+    [Fact]
+    public void SecurityCatalogAndImportLinearAndCapped()
+    {
+        var voices = string.Join(",", Enumerable.Range(0, 2000).Select(i => $"\"v{i}\""));
+        var catalogJson = $"{{\"data\":[{{\"id\":\"m1\",\"params\":{{\"tts\":{{\"voices\":[{voices}]}}}}}}]}}";
+        var catalog = CatalogApi.ParseCatalog(catalogJson);
+        Assert.Single(catalog);
+        Assert.Equal(2000, catalog[0].Voices?.Count);
+
+        var settings = new AppSettings { PersistenceDisabled = true };
+        var service = new SettingsService(settings);
+        var presetsVm = new PresetsViewModel(service);
+        var presetJson = "[" + string.Join(",", Enumerable.Range(0, 600).Select(i =>
+            $"{{\"Id\":{(i % 2 == 0 ? "null" : $"\"id-{i}\"")},\"Name\":\"Preset {i}\"}}")) + "]";
+        var presetsAdded = presetsVm.MergeJson(presetJson);
+        Assert.Equal(500, presetsAdded);
+        Assert.Equal(500, settings.Options.Presets.Count);
+
+        using var glossaryVm = new GlossaryViewModel(service);
+        var glossaryJson = "[{\"Id\":null,\"Source\":\"foo\",\"Target\":\"bar\"},{\"Id\":\"g1\",\"Source\":\"baz\",\"Target\":\"qux\"},{\"Id\":\"g1\",\"Source\":\"dup\",\"Target\":\"x\"}]";
+        var glossaryAdded = glossaryVm.MergeJson(glossaryJson);
+        Assert.Equal(2, glossaryAdded);
+    }
+
+    /// <summary>An SSE stream that keeps emitting bytes faster than the per-read idle timeout must
+    /// still be stopped by the aggregate stream deadline.</summary>
+    [Fact]
+    public async Task SecurityStreamAggregateDeadline()
+    {
+        var prefix = LocalPrefix();
+        using var listener = StartMock(prefix, async ctx =>
+        {
+            ctx.Response.StatusCode = 200;
+            ctx.Response.ContentType = "text/event-stream";
+            var chunk = Encoding.UTF8.GetBytes("data: {\"choices\":[{\"delta\":{\"content\":\"x\"}}]}\n\n");
+            try
+            {
+                for (var i = 0; i < 40; i++)
+                {
+                    await ctx.Response.OutputStream.WriteAsync(chunk);
+                    await ctx.Response.OutputStream.FlushAsync();
+                    await Task.Delay(50);
+                }
+            }
+            catch (Exception) { /* client aborted on deadline */ }
+            finally { try { ctx.Response.Close(); } catch { } }
+        }, "stream deadline mock: ");
+        if (listener is null) return;
+        try
+        {
+            var settings = new AppSettings
+            {
+                Providers = [new ProviderConfig { Name = "p", BaseUrl = prefix + "v1", Model = "m" }],
+            };
+            using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
+            var provider = new OpenAiCompatibleProvider(http, settings)
+            {
+                StreamIdleTimeout = TimeSpan.FromSeconds(5),
+                StreamDeadline = TimeSpan.FromMilliseconds(250),
+            };
+            var ex = await Assert.ThrowsAsync<HttpRequestException>(async () =>
+            {
+                await foreach (var _ in provider.TranslateAsync("hi", "en", "fr", new TranslationOptions(), QualityTier.Standard, TestContext.Current.CancellationToken)) { }
+            });
+            Assert.Contains("deadline", ex.Message, StringComparison.Ordinal);
+        }
+        finally { listener.Stop(); }
+    }
+}

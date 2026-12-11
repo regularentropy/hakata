@@ -32,6 +32,9 @@ internal static class ProviderHttp
     /// provider that sends its headers plus one chunk and then goes silent is cut here, not waited out.</summary>
     internal static readonly TimeSpan StreamIdle = TimeSpan.FromSeconds(60);
 
+    /// <summary>Aggregate wall-clock limit for one SSE stream, even while chunks keep arriving.</summary>
+    internal static readonly TimeSpan StreamDeadline = TimeSpan.FromMinutes(5);
+
     /// <summary>One SSE line longer than this reads as a broken stream, not as content.</summary>
     internal const int MaxSseLine = 1_000_000;
 

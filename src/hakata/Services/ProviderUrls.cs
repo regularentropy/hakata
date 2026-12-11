@@ -26,7 +26,7 @@ public static class ProviderUrls
         // A trimmed base that already ends in /chat/completions is returned unchanged: a
         // root-level full endpoint (http://host:8080/chat/completions) would otherwise lose
         // its only path segment in CompatBase and get the /v1 prefix re-inserted.
-        var t = baseUrl.TrimEnd('/');
+        var t = StripQuery(baseUrl).TrimEnd('/');
         if (t.EndsWith("/chat/completions", StringComparison.OrdinalIgnoreCase)) return RequireAbsolute(t);
         return CompatUrl(baseUrl, "/chat/completions");
     }

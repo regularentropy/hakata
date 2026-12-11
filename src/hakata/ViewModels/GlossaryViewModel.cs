@@ -186,20 +186,30 @@ public sealed partial class GlossaryViewModel : Observable, IDisposable
 
     public string ToJson() => JsonSerializer.Serialize(Items, AppJson.Options);
 
+    const int MaxImportEntries = 5000;
+
     /// <summary>Merges glossary rules from JSON, skipping invalid or duplicate-id entries. Returns how many were added.</summary>
     public int MergeJson(string json)
     {
         GlossaryEntry[] entries;
         try { entries = JsonSerializer.Deserialize<GlossaryEntry[]>(json, AppJson.Options) ?? []; }
         catch (JsonException) { return 0; }
+        var existingIds = settings.Options.Glossary
+            .Where(g => !string.IsNullOrEmpty(g.Id))
+            .Select(g => g.Id)
+            .ToHashSet(StringComparer.Ordinal);
         var added = 0;
         foreach (var entry in entries)
         {
+            if (added >= MaxImportEntries) break;
             if (entry is null || string.IsNullOrWhiteSpace(entry.Source)) continue;
             if (!Enum.IsDefined(entry.Kind)) entry.Kind = GlossaryRuleKind.TranslateAs;
             if (entry.Kind == GlossaryRuleKind.TranslateAs && string.IsNullOrWhiteSpace(entry.Target)) continue;
-            if (entry.Id.Length > 0 && settings.Options.Glossary.Any(g => g.Id == entry.Id)) continue;
-            if (entry.Id.Length == 0) entry.Id = Guid.NewGuid().ToString("n");
+            var id = entry.Id ?? "";
+            if (id.Length > 0 && existingIds.Contains(id)) continue;
+            if (id.Length == 0) id = Guid.NewGuid().ToString("n");
+            entry.Id = id;
+            existingIds.Add(id);
             entry.Source = entry.Source.Trim();
             entry.Target = entry.Kind == GlossaryRuleKind.DoNotTranslate ? "" : entry.Target.Trim();
             entry.From = entry.From?.Trim() is "auto" or "*" or null ? "" : entry.From.Trim();

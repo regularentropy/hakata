@@ -126,11 +126,12 @@ public static class CatalogApi
     static List<string> CollectDistinct(JsonElement values, Func<JsonElement, string?> map)
     {
         var found = new List<string>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
         if (values.ValueKind != JsonValueKind.Array) return found;
         foreach (var value in values.EnumerateArray())
         {
             var id = map(value);
-            if (!string.IsNullOrWhiteSpace(id) && !found.Contains(id)) found.Add(id);
+            if (!string.IsNullOrWhiteSpace(id) && seen.Add(id)) found.Add(id);
         }
         return found;
     }
@@ -162,6 +163,7 @@ public static class CatalogApi
     static List<string> Efforts(JsonElement item)
     {
         var efforts = new List<string>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (var block in ReasoningBlocks(item))
         {
             foreach (var name in new[] { "supported", "supported_efforts" })
@@ -174,7 +176,7 @@ public static class CatalogApi
                     JsonValueKind.False => "false",
                     _ => null,
                 }))
-                    if (!efforts.Contains(effort)) efforts.Add(effort);
+                    if (seen.Add(effort)) efforts.Add(effort);
             }
         }
         return efforts;
