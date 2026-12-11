@@ -23,16 +23,18 @@
                       AutomationProperties.Name="Reload models"/>
         <c:IconButton Classes="settings" Icon="TestTube" Label="Test"
                       Command="{Binding Providers.TestConnectionCommand}"
-                      ToolTip.Tip="Check the URLs and keys against each provider's /models endpoint"/>
+                      ToolTip.Tip="Check the URLs and keys against each provider's /models endpoint"
+                      AutomationProperties.Name="Test provider connections"/>
         <c:IconButton Classes="settings" Icon="PlusThick" Label="Add"
                       Command="{Binding Providers.AddProviderCommand}"
-                      ToolTip.Tip="Add another provider, e.g. OpenRouter beside a local server"/>
+                      ToolTip.Tip="Add another provider, e.g. OpenRouter beside a local server"
+                      AutomationProperties.Name="Add provider"/>
       </StackPanel>
     </c:SettingsPageHeader>
 
     <ScrollViewer Grid.Row="1" Classes="page">
-      <StackPanel Spacing="10">
-        <Border Classes="card" Background="{DynamicResource PanelBg}" IsVisible="{Binding IsFirstRun}">
+      <StackPanel>
+        <Border Classes="card" CornerRadius="10" Padding="16,12" Background="{DynamicResource PanelBg}" IsVisible="{Binding IsFirstRun}">
           <TextBlock Classes="hint"
                      Text="Paste the API link of any OpenAI-compatible provider. Its model list and default model are filled in from the link; add a key if the provider asks for one."/>
         </Border>
@@ -45,7 +47,7 @@
         <ItemsControl x:Name="ProviderList" ItemsSource="{Binding Providers.Rows}">
           <ItemsControl.ItemTemplate>
             <DataTemplate x:DataType="vm:ProviderRow">
-              <Border Classes="card page" Margin="0,0,0,10">
+              <Border Classes="card page" Margin="0,0,0,12">
                 <StackPanel Spacing="10">
                   <!-- Card header row: Name + Base URL + Remove -->
                   <Grid ColumnDefinitions="*,12,*,Auto" RowDefinitions="Auto,Auto" RowSpacing="4">
@@ -67,7 +69,7 @@
                     <TextBlock Grid.Row="0" Grid.Column="0" Classes="field" Text="API key (optional)"/>
                     <TextBlock Grid.Row="0" Grid.Column="2" Classes="field" Text="Default model"/>
                     <TextBox Grid.Row="1" Grid.Column="0" Text="{Binding ApiKey, Mode=TwoWay}"
-                             PasswordChar="•" RevealPassword="{Binding KeyRevealed}"
+                             PasswordChar="●" RevealPassword="{Binding KeyRevealed}"
                              AutomationProperties.Name="Provider API key"/>
                     <c:ModelPicker Grid.Row="1" Grid.Column="2" Text="{Binding Model, Mode=TwoWay}"
                                    ItemsSource="{Binding Models}"

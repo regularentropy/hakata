@@ -31,7 +31,7 @@
               <DataTemplate x:DataType="m:TranslationPreset">
                 <StackPanel Spacing="2">
                   <TextBlock Text="{Binding Name}" Classes="title" VerticalAlignment="Center"/>
-                  <TextBlock Text="{Binding Context}" Classes="hint" TextTrimming="CharacterEllipsis"/>
+                  <TextBlock Text="{Binding Context}" Classes="hint" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
                 </StackPanel>
               </DataTemplate>
             </ListBox.ItemTemplate>

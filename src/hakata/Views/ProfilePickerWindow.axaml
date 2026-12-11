@@ -5,11 +5,10 @@
         x:Class="Hakata.Views.ProfilePickerWindow"
         x:CompileBindings="True"
         Title="Choose profile"
-        Width="370"
         MinWidth="340"
         Classes="dialog">
-  <Border Classes="card dialog" Margin="12" Padding="14,12" CornerRadius="10">
-    <StackPanel Spacing="10">
+  <Border Classes="card page dialog">
+    <StackPanel Classes="dialog">
       <StackPanel Spacing="2">
         <StackPanel Orientation="Horizontal" Spacing="7">
           <mi:MaterialIcon Kind="AccountGroupOutline" IconSize="17"
@@ -20,7 +19,7 @@
                    Text="Select a workspace to open for this session."/>
       </StackPanel>
 
-      <ListBox x:Name="List" MaxHeight="260" Padding="0"
+      <ListBox x:Name="List" MaxHeight="260"
                AutomationProperties.Name="Profiles"
                SelectionChanged="OnSelectionChanged"
                DoubleTapped="OnRowDoubleTapped">
@@ -52,7 +51,7 @@
                                    IsVisible="{Binding IsProtected}"
                                    VerticalAlignment="Center"/>
                 </StackPanel>
-                <TextBlock Text="{Binding Subtitle}" Classes="hint" TextTrimming="CharacterEllipsis"/>
+                <TextBlock Text="{Binding Subtitle}" Classes="hint" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
               </StackPanel>
             </Grid>
           </DataTemplate>

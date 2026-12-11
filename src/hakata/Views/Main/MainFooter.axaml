@@ -16,9 +16,10 @@
 
       <Grid Grid.Row="1" ColumnDefinitions="*,Auto" Margin="0,0,0,7">
         <Grid ColumnDefinitions="Auto,Auto,Auto,*" VerticalAlignment="Center" Margin="0,0,10,0">
-          <TextBlock Classes="field" x:Name="CharCount" Text="{Binding CharCount}" Margin="0,0,12,0"/>
+          <TextBlock Classes="field" x:Name="CharCount" Text="{Binding CharCount}" Margin="0,0,12,0"
+                     VerticalAlignment="Center"/>
           <Button x:Name="UsageChip" Grid.Column="1" Padding="0" Margin="0,0,12,0" Background="Transparent"
-                  BorderThickness="0" AutomationProperties.Name="Set the token price"
+                  BorderThickness="0" VerticalAlignment="Center" AutomationProperties.Name="Set the token price"
                   ToolTip.Tip="Tokens for the request (↑) and the response (↓), and what this pass cost. Click to set the price per 1M tokens.">
             <StackPanel Orientation="Horizontal" Spacing="4">
               <TextBlock Classes="field" Text="{Binding Usage.UsageLabel}" IsVisible="{Binding Usage.HasUsage}"/>
@@ -53,10 +54,12 @@
             </Button.Flyout>
           </Button>
           <TextBlock Grid.Column="2" Text="Long input — the provider may reject it" Classes="field"
-                     Foreground="{DynamicResource Warn}" Margin="0,0,12,0" IsVisible="{Binding IsLongInput}"/>
+                     Foreground="{DynamicResource Warn}" Margin="0,0,12,0" VerticalAlignment="Center"
+                     IsVisible="{Binding IsLongInput}"/>
           <SelectableTextBlock x:Name="Status" Grid.Column="3" Text="{Binding StatusDisplay}"
                                Classes="status" Classes.error="{Binding IsError}"
                                Classes.statusLink="{Binding HasStatusSettingsTab}"
+                               VerticalAlignment="Center"
                                AutomationProperties.Name="Status" AutomationProperties.LiveSetting="Polite"
                                TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding StatusTip}"/>
         </Grid>
@@ -76,10 +79,8 @@
                         AutomationProperties.Name="Stop the running request"/>
           <c:IconButton x:Name="TranslateButton" Icon="Translate" IconSize="16" Label="Translate"
                         Command="{Binding TranslateCommand}" IsVisible="{Binding NotBusy}" Padding="14,4"
-                        IsEnabled="{Binding HasProvider}"
-                        ToolTip.Tip="Translate the source text (Ctrl+Enter). Grey while no provider is connected."
-                        Background="{DynamicResource Accent}" Foreground="{DynamicResource AccentText}"
-                        FontWeight="SemiBold" BorderThickness="0"/>
+                        IsEnabled="{Binding HasProvider}" Classes="primary"
+                        ToolTip.Tip="Translate the source text (Ctrl+Enter). Grey while no provider is connected."/>
         </WrapPanel>
       </Grid>
     </Grid>

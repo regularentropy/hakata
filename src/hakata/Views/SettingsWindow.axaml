@@ -95,8 +95,7 @@
         <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
           <Button Content="{Binding CancelText}" Command="{Binding CancelCommand}" Padding="14,5"/>
           <Button Content="{Binding SaveText}" Command="{Binding SaveCommand}" Padding="16,5"
-                  Background="{DynamicResource Accent}" Foreground="{DynamicResource AccentText}"
-                  FontWeight="SemiBold" BorderThickness="0"
+                  Classes="primary"
                   ToolTip.Tip="Save every change in this dialog"/>
         </StackPanel>
       </Grid>

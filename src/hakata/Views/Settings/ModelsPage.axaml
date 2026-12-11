@@ -70,7 +70,8 @@
             <ComboBox x:Name="BasicEffortBox" Grid.Row="1" Grid.Column="2" HorizontalAlignment="Stretch"
                       ItemsSource="{Binding Slots.BasicEfforts}" SelectedItem="{Binding Slots.BasicEffortChoice, Mode=TwoWay}"
                       ItemTemplate="{StaticResource EffortChoiceTemplate}"
-                      ToolTip.Tip="Reasoning effort for the Basic tier"/>
+                      ToolTip.Tip="Reasoning effort for the Basic tier"
+                      AutomationProperties.Name="Basic tier reasoning effort"/>
 
             <StackPanel Grid.Row="2" Grid.Column="0" VerticalAlignment="Center" Spacing="1">
               <TextBlock Text="Standard" Classes="tier" FontWeight="SemiBold"/>
@@ -94,7 +95,8 @@
             <ComboBox x:Name="StandardEffortBox" Grid.Row="2" Grid.Column="2" HorizontalAlignment="Stretch"
                       ItemsSource="{Binding Slots.StandardEfforts}" SelectedItem="{Binding Slots.StandardEffortChoice, Mode=TwoWay}"
                       ItemTemplate="{StaticResource EffortChoiceTemplate}"
-                      ToolTip.Tip="Reasoning effort for the Standard tier"/>
+                      ToolTip.Tip="Reasoning effort for the Standard tier"
+                      AutomationProperties.Name="Standard tier reasoning effort"/>
 
             <StackPanel Grid.Row="3" Grid.Column="0" VerticalAlignment="Center" Spacing="1">
               <TextBlock Text="Best" Classes="tier" FontWeight="SemiBold"/>
@@ -118,7 +120,8 @@
             <ComboBox x:Name="BestEffortBox" Grid.Row="3" Grid.Column="2" HorizontalAlignment="Stretch"
                       ItemsSource="{Binding Slots.BestEfforts}" SelectedItem="{Binding Slots.BestEffortChoice, Mode=TwoWay}"
                       ItemTemplate="{StaticResource EffortChoiceTemplate}"
-                      ToolTip.Tip="Reasoning effort for the Best tier"/>
+                      ToolTip.Tip="Reasoning effort for the Best tier"
+                      AutomationProperties.Name="Best tier reasoning effort"/>
           </Grid>
         </c:SettingsSection>
 
@@ -134,7 +137,8 @@
                       ItemsSource="{Binding Slots.EffortChoices}"
                       SelectedItem="{Binding Slots.ReasoningEffortChoice, Mode=TwoWay}"
                       ItemTemplate="{StaticResource EffortChoiceTemplate}"
-                      ToolTip.Tip="Default effort; the per-tier fields above override it"/>
+                      ToolTip.Tip="Default effort; the per-tier fields above override it"
+                      AutomationProperties.Name="Default reasoning effort for all tiers"/>
           </c:SettingsRow>
         </c:SettingsSection>
       </StackPanel>

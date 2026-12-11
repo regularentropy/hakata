@@ -88,23 +88,23 @@
 
           <c:SettingsRow Title="Model"
                          Description="Leave empty to use provider default"
-                         ShowDivider="{Binding Providers.HasMultipleProviders}">
+                         ShowDivider="{Binding Providers.HasMultipleProviders}"
+                         HelpExplanation="Picked from the provider's audio model list when it publishes one, or type any model ID. Leave empty to let the provider use its default.">
             <c:ModelPicker x:Name="SoundModelBox" Width="240"
                            Text="{Binding Slots.SoundModel, Mode=TwoWay}"
                            ItemsSource="{Binding Slots.SoundProviderModels}"
                            PlaceholderText="provider default"
-                           ToolTip.Tip="Filled from the provider's audio model list when it publishes one, or type any model ID. Leave empty to let the provider use its default."
                            AutomationProperties.Name="Text to sound model"/>
           </c:SettingsRow>
 
           <c:SettingsRow Title="Voice"
                          Description="Leave empty to use provider default"
-                         ShowDivider="True">
+                         ShowDivider="True"
+                         HelpExplanation="Voices published by the provider for the model above, or OpenAI voice names when no TTS catalog is published. Leave empty to use the provider's default voice.">
             <c:ModelPicker x:Name="SoundVoiceBox" Width="240"
                            Text="{Binding SoundVoice, Mode=TwoWay}"
                            ItemsSource="{Binding SoundVoices}"
                            PlaceholderText="provider default"
-                           ToolTip.Tip="The voices the provider publishes for the model above, or OpenAI voice names when no TTS catalog is published. Leave empty to use the provider's default voice."
                            AutomationProperties.Name="Voice"/>
           </c:SettingsRow>
 
@@ -129,6 +129,7 @@
                          Description="Reuse local clips for identical translation, model, and voice"
                          ShowDivider="True">
             <ToggleSwitch x:Name="SoundCacheToggle" IsChecked="{Binding CacheSound, Mode=TwoWay}"
+                          AutomationProperties.Name="Cache generated audio"
                           ToolTip.Tip="Keeps each rendered clip in the sound-cache folder under the app data folder. The same translation, model and voice then plays without a request; turning this off always renders fresh audio and stores nothing."/>
           </c:SettingsRow>
 

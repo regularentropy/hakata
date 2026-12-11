@@ -97,7 +97,8 @@
                        Foreground="{DynamicResource Warn}"/>
             <Button Grid.Column="1" Content="Update" Command="{Binding TranslateCommand}"
                     IsEnabled="{Binding HasProvider}" Padding="10,2" FontSize="11" MinHeight="0"
-                    ToolTip.Tip="Translate again (Ctrl+Enter)"/>
+                    ToolTip.Tip="Translate again (Ctrl+Enter)"
+                    AutomationProperties.Name="Retranslate outdated output"/>
           </Grid>
         </Border>
         <ScrollViewer x:Name="OutputScroll" Grid.Row="2">

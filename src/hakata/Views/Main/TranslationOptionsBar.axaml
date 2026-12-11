@@ -50,14 +50,17 @@
             <ToggleButton x:Name="BasicTier" Content="Basic" Padding="10,4" CornerRadius="5" BorderThickness="0"
                           Command="{Binding Chrome.SelectBasicTierCommand}"
                           IsChecked="{Binding Chrome.IsBasicTier, Mode=OneWay}"
+                          AutomationProperties.Name="Quality: Basic"
                           ToolTip.Tip="Fast, everyday translations: ideal for getting the gist quickly."/>
             <ToggleButton x:Name="StandardTier" Content="Standard" Padding="10,4" CornerRadius="5" BorderThickness="0"
                           Command="{Binding Chrome.SelectStandardTierCommand}"
                           IsChecked="{Binding Chrome.IsStandardTier, Mode=OneWay}"
+                          AutomationProperties.Name="Quality: Standard"
                           ToolTip.Tip="Accurate translations with natural phrasing, delivered fast."/>
             <ToggleButton x:Name="BestTier" Content="Best" Padding="10,4" CornerRadius="5" BorderThickness="0"
                           Command="{Binding Chrome.SelectBestTierCommand}"
                           IsChecked="{Binding Chrome.IsBestTier, Mode=OneWay}"
+                          AutomationProperties.Name="Quality: Best"
                           ToolTip.Tip="Professional-grade accuracy, but slower and pricier on your provider."/>
           </StackPanel>
         </Border>
@@ -69,7 +72,8 @@
 
         <ToggleButton x:Name="OptionsToggle" Classes="disclosure"
                       IsChecked="{Binding Chrome.OptionsVisible, Mode=TwoWay}" Padding="8,4"
-                      Margin="6,0,0,0" ToolTip.Tip="Formality, complexity, style, gender of speaker and addressee, context">
+                      Margin="6,0,0,0" AutomationProperties.Name="More translation options"
+                      ToolTip.Tip="Formality, complexity, style, gender of speaker and addressee, context">
           <StackPanel Orientation="Horizontal" Spacing="5">
             <mi:MaterialIcon Kind="TuneVariant" IconSize="14"/>
             <TextBlock Text="More options" VerticalAlignment="Center"/>
@@ -225,12 +229,12 @@
                     IsVisible="{Binding Presets.IsModified}">
               <TextBlock Classes="chip" Text="modified" Foreground="{DynamicResource Warn}"/>
             </Border>
-            <Button x:Name="RestorePresetButton" Content="Restore"
-                    Command="{Binding Presets.RestorePresetCommand}"
-                    IsVisible="{Binding Presets.IsModified}"
-                    Padding="6,1" FontSize="11" MinHeight="0" VerticalAlignment="Center"
-                    ToolTip.Tip="Re-apply the selected preset's tone options"
-                    AutomationProperties.Name="Restore preset options"/>
+            <c:IconButton x:Name="RestorePresetButton" Icon="Restore" Label="Restore" Classes="optAction"
+                          Command="{Binding Presets.RestorePresetCommand}"
+                          IsVisible="{Binding Presets.IsModified}"
+                          VerticalAlignment="Center"
+                          ToolTip.Tip="Re-apply the selected preset's tone options"
+                          AutomationProperties.Name="Restore preset options"/>
           </StackPanel>
         </WrapPanel>
 

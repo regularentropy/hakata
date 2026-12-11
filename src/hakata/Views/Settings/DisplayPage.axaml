@@ -17,7 +17,7 @@
           <StackPanel Spacing="10">
           <c:SettingsRow Title="Theme"
                          Description="Color palette across all windows">
-            <ComboBox x:Name="ThemeBox" MinWidth="170"
+            <ComboBox x:Name="ThemeBox" MinWidth="180"
                       ItemsSource="{x:Static vm:SettingsViewModel.ThemeChoices}"
                       SelectedItem="{Binding SelectedTheme, Mode=TwoWay}"
                       AutomationProperties.Name="Application theme">
@@ -45,6 +45,7 @@
           <c:SettingsRow Title="Show transliteration"
                          Description="Romanise text written in a non-Latin script">
             <ToggleSwitch x:Name="TransliterationToggle" IsChecked="{Binding Transliteration, Mode=TwoWay}"
+                          AutomationProperties.Name="Show transliteration"
                           ToolTip.Tip="Romanise text written in a non-Latin script"/>
           </c:SettingsRow>
 
@@ -63,6 +64,7 @@
                          IsEnabled="{Binding Transliteration}"
                          ShowDivider="True">
             <ToggleSwitch x:Name="TransliterationSourceToggle" IsChecked="{Binding TransliterationOnSource, Mode=TwoWay}"
+                          AutomationProperties.Name="Show transliteration under original text"
                           ToolTip.Tip="Leave off to keep the source pane clean and romanise the translation only"/>
           </c:SettingsRow>
           </StackPanel>
@@ -89,6 +91,7 @@
                          Description="Save extras with each history entry for instant restore without a new request"
                          ShowDivider="True">
             <ToggleSwitch x:Name="SaveExtrasToggle" IsChecked="{Binding SaveExtras, Mode=TwoWay}"
+                          AutomationProperties.Name="Keep alternatives and insights with history entries"
                           ToolTip.Tip="Store alternative translations and word insights with each history entry, so restoring one shows them again without a new request"/>
           </c:SettingsRow>
           </StackPanel>

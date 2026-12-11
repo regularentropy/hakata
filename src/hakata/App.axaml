@@ -96,6 +96,14 @@
             <Setter Property="Background" Value="{DynamicResource Accent}"/>
             <Setter Property="TextBlock.Foreground" Value="{DynamicResource AccentText}"/>
         </Style>
+        <Style Selector="ToggleButton:checked:pointerover /template/ ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource Accent}"/>
+            <Setter Property="TextBlock.Foreground" Value="{DynamicResource AccentText}"/>
+        </Style>
+        <Style Selector="ToggleButton:checked:pressed /template/ ContentPresenter">
+            <Setter Property="Background" Value="#E0B212"/>
+            <Setter Property="TextBlock.Foreground" Value="{DynamicResource AccentText}"/>
+        </Style>
         <!-- a CheckBox is a ToggleButton: the button surface above drew a grey pill around every
              unchecked checkbox. Only the label size is wanted here. The padding is the gap between
              the box and its label (the template binds it to the label margin), so it stays 8. -->
@@ -114,7 +122,15 @@
             <Setter Property="Foreground" Value="{DynamicResource TextMuted}"/>
             <Setter Property="Padding" Value="4,2"/>
         </Style>
+        <Style Selector="ToggleButton.disclosure:pointerover /template/ ContentPresenter">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="TextBlock.Foreground" Value="{DynamicResource TextMain}"/>
+        </Style>
         <Style Selector="ToggleButton.disclosure:checked /template/ ContentPresenter">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="TextBlock.Foreground" Value="{DynamicResource TextMain}"/>
+        </Style>
+        <Style Selector="ToggleButton.disclosure:checked:pointerover /template/ ContentPresenter">
             <Setter Property="Background" Value="Transparent"/>
             <Setter Property="TextBlock.Foreground" Value="{DynamicResource TextMain}"/>
         </Style>
@@ -253,6 +269,9 @@
             <Setter Property="Background" Value="Transparent"/>
             <Setter Property="BorderThickness" Value="0"/>
             <Setter Property="Foreground" Value="{DynamicResource TextMuted}"/>
+        </Style>
+        <Style Selector="c|IconButton.quiet:pointerover">
+            <Setter Property="Foreground" Value="{DynamicResource TextMain}"/>
         </Style>
         <Style Selector="c|IconButton.pickerAction">
             <Setter Property="Background" Value="Transparent"/>
@@ -410,6 +429,12 @@
             <Setter Property="MinWidth" Value="0"/>
             <Setter Property="Background" Value="Transparent"/>
         </Style>
+        <Style Selector="NumericUpDown TextBox /template/ Border#PART_BorderElement,
+                         NumericUpDown TextBox:pointerover /template/ Border#PART_BorderElement,
+                         NumericUpDown TextBox:focus /template/ Border#PART_BorderElement">
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Background" Value="Transparent"/>
+        </Style>
         <Style Selector="NumericUpDown RepeatButton">
             <Setter Property="Background" Value="Transparent"/>
             <Setter Property="BorderBrush" Value="{DynamicResource Line}"/>
@@ -438,7 +463,9 @@
             <Setter Property="MinHeight" Value="0"/>
             <Setter Property="Background" Value="Transparent"/>
         </Style>
-        <Style Selector="TextBox.bare /template/ Border#PART_BorderElement">
+        <Style Selector="TextBox.bare /template/ Border#PART_BorderElement,
+                         TextBox.bare:pointerover /template/ Border#PART_BorderElement,
+                         TextBox.bare:focus /template/ Border#PART_BorderElement">
             <Setter Property="BorderThickness" Value="0"/>
             <Setter Property="MinHeight" Value="0"/>
             <Setter Property="Background" Value="Transparent"/>
@@ -465,15 +492,32 @@
         <Style Selector="StackPanel.dialog">
             <Setter Property="Spacing" Value="10"/>
         </Style>
-        <Style Selector="Button.dialogAction">
+        <Style Selector=":is(Button).dialogAction">
             <Setter Property="Padding" Value="14,4"/>
         </Style>
-        <Style Selector="Button.dialogPrimary">
-            <Setter Property="Padding" Value="14,4"/>
+        <Style Selector=":is(Button).primary, :is(Button).dialogPrimary">
             <Setter Property="Background" Value="{DynamicResource Accent}"/>
             <Setter Property="Foreground" Value="{DynamicResource AccentText}"/>
             <Setter Property="FontWeight" Value="SemiBold"/>
             <Setter Property="BorderThickness" Value="0"/>
+        </Style>
+        <Style Selector=":is(Button).dialogPrimary">
+            <Setter Property="Padding" Value="14,4"/>
+        </Style>
+        <Style Selector=":is(Button).primary:pointerover /template/ ContentPresenter#PART_ContentPresenter,
+                         :is(Button).dialogPrimary:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="#F7CE38"/>
+            <Setter Property="TextBlock.Foreground" Value="{DynamicResource AccentText}"/>
+        </Style>
+        <Style Selector=":is(Button).primary:pressed /template/ ContentPresenter#PART_ContentPresenter,
+                         :is(Button).dialogPrimary:pressed /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="#E0B212"/>
+            <Setter Property="TextBlock.Foreground" Value="{DynamicResource AccentText}"/>
+        </Style>
+        <Style Selector=":is(Button).primary:disabled /template/ ContentPresenter#PART_ContentPresenter,
+                         :is(Button).dialogPrimary:disabled /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource ControlBg}"/>
+            <Setter Property="TextBlock.Foreground" Value="{DynamicResource TextFaint}"/>
         </Style>
         <!-- status line: muted normally, red when the run failed -->
         <Style Selector="SelectableTextBlock.status">
@@ -559,6 +603,10 @@
             <Setter Property="Foreground" Value="{DynamicResource TextMain}"/>
             <Setter Property="Background" Value="{DynamicResource LineSoft}"/>
         </Style>
+        <Style Selector=":is(Button).providerLabel:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource LineSoft}"/>
+            <Setter Property="TextBlock.Foreground" Value="{DynamicResource TextMain}"/>
+        </Style>
         <Style Selector=":is(Button).providerLabel.unconfigured">
             <Setter Property="Foreground" Value="{DynamicResource Warn}"/>
         </Style>
@@ -573,6 +621,9 @@
             <Setter Property="Foreground" Value="{DynamicResource TextMain}"/>
         </Style>
         <Style Selector=":is(Button).menuRow:pointerover">
+            <Setter Property="Background" Value="{DynamicResource LineSoft}"/>
+        </Style>
+        <Style Selector=":is(Button).menuRow:pointerover /template/ ContentPresenter#PART_ContentPresenter">
             <Setter Property="Background" Value="{DynamicResource LineSoft}"/>
         </Style>
         <!-- the row name in front of a routing picker: Basic, Standard, Best, All tiers -->
