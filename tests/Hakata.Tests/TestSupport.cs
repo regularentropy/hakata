@@ -231,6 +231,11 @@ namespace Hakata
                 string text, string translation, string from, string to, CancellationToken ct, Action<TokenUsage>? onUsage = null) =>
                 throw new NotSupportedException();
 
+            public virtual Task<string> ApplyInsightAsync(
+                string source, string existing, string sourceWord, string currentPhrase, string chosenVariant,
+                string from, string to, CancellationToken ct, Action<TokenUsage>? onUsage = null) =>
+                throw new NotSupportedException();
+
             public virtual Task<(string Source, string Translation)> TransliterationAsync(
                 string text, string translation, string from, string to, CancellationToken ct, Action<TokenUsage>? onUsage = null) =>
                 throw new NotSupportedException();
@@ -270,6 +275,10 @@ namespace Hakata
                 Action<bool>? onCut = null) => throw new NotSupportedException();
 
             public Task<string> DetectAsync(string text, CancellationToken ct, Action<TokenUsage>? onUsage = null) =>
+                throw new NotSupportedException();
+
+            public Task<string> ApplyInsightAsync(string source, string existing, string sourceWord, string currentPhrase,
+                string chosenVariant, string from, string to, CancellationToken ct, Action<TokenUsage>? onUsage = null) =>
                 throw new NotSupportedException();
 
             public Task<(string Source, string Translation)> TransliterationAsync(

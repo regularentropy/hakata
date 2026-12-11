@@ -20,6 +20,8 @@ public sealed partial class TranslateViewModel : Observable, IDisposable
     readonly TranslationCoordinator coordinator;
     int run;
     bool disposed;
+    bool suppressOutputEdit;
+    bool outputDirty;
     /// <summary>The run whose result the panes currently show. History restore bumps it, so an in-flight
     /// run keeps going but stops repainting the panes; its result still lands in the history list.</summary>
     int shown;
@@ -240,6 +242,8 @@ public sealed partial class TranslateViewModel : Observable, IDisposable
     public bool InputHintVisible => string.IsNullOrEmpty(InputText);
     public bool OutputHintVisible => string.IsNullOrEmpty(OutputText);
     public bool HasOutput => OutputText.Length > 0;
+    public bool CanRevertOutput =>
+        !IsBusy && History.Current is { OriginalOutput.Length: > 0 } current && OutputText != current.OriginalOutput;
     public bool HasDetected => Detected.Length > 0;
     public bool HasLanguageHint => LanguageHint.Length > 0;
     public bool NotBusy => !IsBusy;
@@ -289,6 +293,8 @@ public sealed partial class TranslateViewModel : Observable, IDisposable
         OnPropertyChanged(nameof(ExtrasEnabled));
         OnPropertyChanged(nameof(CanSpeak));
         OnPropertyChanged(nameof(StatusDisplay));
+        OnPropertyChanged(nameof(CanRevertOutput));
+        RevertOutputCommand.NotifyCanExecuteChanged();
     }
 
     partial void OnStatusChanged(string value)
@@ -311,6 +317,43 @@ public sealed partial class TranslateViewModel : Observable, IDisposable
         }
         if (!IsBusy && !IsStale)
             OnPropertyChanged(nameof(ExtrasEnabled));
+        if (!suppressOutputEdit && !IsBusy && History.Current is { } current && current.Output != newValue)
+        {
+            if (current.OriginalOutput.Length == 0 && current.Output.Length > 0)
+                current.OriginalOutput = current.Output;
+            current.Output = newValue;
+            outputDirty = true;
+        }
+        OnPropertyChanged(nameof(CanRevertOutput));
+        RevertOutputCommand.NotifyCanExecuteChanged();
+    }
+
+    [RelayCommand(CanExecute = nameof(CanRevertOutput))]
+    void RevertOutput()
+    {
+        if (IsBusy || History.Current is not { OriginalOutput.Length: > 0 } current) return;
+        SetOutputSystem(current.OriginalOutput);
+        outputDirty = false;
+        History.SaveOutput(current, current.OriginalOutput);
+        Status = "Reverted to original translation";
+        OnPropertyChanged(nameof(CanRevertOutput));
+        RevertOutputCommand.NotifyCanExecuteChanged();
+    }
+
+    void SetOutputSystem(string value)
+    {
+        suppressOutputEdit = true;
+        try { OutputText = value; }
+        finally { suppressOutputEdit = false; }
+    }
+
+    /// <summary>Persists any in-memory post-edit of the current translation to history.</summary>
+    public void CommitOutputEdit()
+    {
+        if (!outputDirty) return;
+        outputDirty = false;
+        if (History.Current is { } current)
+            History.SaveOutput(current, OutputText);
     }
 
     public bool HasTranslitSource => TranslitSource.Length > 0;
@@ -330,6 +373,8 @@ public sealed partial class TranslateViewModel : Observable, IDisposable
         OnPropertyChanged(nameof(ExtrasEnabled));
         OnPropertyChanged(nameof(CanSpeak));
         OnPropertyChanged(nameof(StatusDisplay));
+        OnPropertyChanged(nameof(CanRevertOutput));
+        RevertOutputCommand.NotifyCanExecuteChanged();
     }
 
     partial void OnIsExtraBusyChanged(bool value) => OnPropertyChanged(nameof(ShowProgress));
@@ -370,6 +415,7 @@ public sealed partial class TranslateViewModel : Observable, IDisposable
 
     void Restore(HistoryEntry entry)
     {
+        CommitOutputEdit();
         // a selection switch must not kill a speak render or a translation in flight: both finish and
         // land on the entry they started for, they just stop repainting the panes from here on
         if (Dictation.IsRecording) Dictation.DiscardRecording();
@@ -379,7 +425,8 @@ public sealed partial class TranslateViewModel : Observable, IDisposable
         // shownSource first: assigning InputText before it would read as an edit and flicker IsStale
         shownSource = entry.Source.Trim();
         InputText = entry.Source;
-        OutputText = entry.Output;
+        SetOutputSystem(entry.Output);
+        outputDirty = false;
         SetLanguages(entry.From, entry.To);
         ResetResult();
         // extras stored on the entry come back with it, no new request needed
@@ -433,7 +480,9 @@ public sealed partial class TranslateViewModel : Observable, IDisposable
         settings.TargetLang = to;
         LanguageHint = LanguageHintFor();
 
-        OutputText = "";
+        CommitOutputEdit();
+        SetOutputSystem("");
+        outputDirty = false;
         ResetResult();
         IsStale = false;
         shownSource = text; // the run's source: edits away from it go stale, edits back clear it
@@ -444,12 +493,14 @@ public sealed partial class TranslateViewModel : Observable, IDisposable
             IsBusy = true;
             Status = "Translating…";
             var outcome = await coordinator.TranslateAsync(text, from, to, Chrome.Tier,
-                soFar => { streamed = soFar; if (myRun == shown) OutputText = soFar; },
+                soFar => { streamed = soFar; if (myRun == shown) SetOutputSystem(soFar); },
                 iso => { if (myRun == shown) Detected = $"Detected ({LanguageNames.Label(iso)})"; });
             if (disposed || myRun != run) return; // a clear or profile swap superseded this run; its result belongs to nobody
             History.Refresh(); // the finished entry lands in the list even if the user moved on
             if (myRun != shown) return; // the panes show another entry now — leave them alone
             History.Current = outcome.Entry;
+            OnPropertyChanged(nameof(CanRevertOutput));
+            RevertOutputCommand.NotifyCanExecuteChanged();
             // A fresh result is what the panes and the star now show, so a row picked before the run no longer keeps the focus.
             History.SelectedEntry = null;
             History.SetSelection([]);
@@ -470,6 +521,8 @@ public sealed partial class TranslateViewModel : Observable, IDisposable
                 History.Refresh(); // the partial is in the list even if the user moved on
                 if (myRun != shown) return;
                 History.Current = entry;
+                OnPropertyChanged(nameof(CanRevertOutput));
+                RevertOutputCommand.NotifyCanExecuteChanged();
                 // The kept partial is the new current entry, so the previous list selection no longer matches the panes.
                 History.SelectedEntry = null;
                 History.SetSelection([]);
@@ -635,6 +688,160 @@ public sealed partial class TranslateViewModel : Observable, IDisposable
         return result;
     }
 
+    /// <summary>Replaces the current translation with the chosen whole-text alternative in one click.</summary>
+    public bool ApplyAlternative(string text)
+    {
+        if (IsBusy || string.IsNullOrEmpty(text)) return false;
+        SetOutputSystem(text);
+        outputDirty = false;
+        History.SaveOutput(History.Current, text);
+        Status = "Applied alternative";
+        return true;
+    }
+
+    /// <summary>Substitutes a word-insight variant locally when a selection or matching phrase exists.
+    /// Does not append to the end of the text when no match is found.</summary>
+    public int ApplyInsightVariant(WordInsight? insight, string text, int selectionStart, int selectionEnd)
+    {
+        if (IsBusy || string.IsNullOrEmpty(text)) return -1;
+        var current = OutputText ?? "";
+        var start = Math.Clamp(Math.Min(selectionStart, selectionEnd), 0, current.Length);
+        var end = Math.Clamp(Math.Max(selectionStart, selectionEnd), 0, current.Length);
+
+        string updated;
+        int newCaret;
+        string statusMessage;
+
+        if (end > start)
+        {
+            updated = string.Concat(current.AsSpan(0, start), text, current.AsSpan(end));
+            newCaret = start + text.Length;
+            statusMessage = "Replaced selection";
+        }
+        else if (insight is not null && TryFindInsightMatch(current, insight, text, out var matchStart, out var matchLength))
+        {
+            updated = string.Concat(current.AsSpan(0, matchStart), text, current.AsSpan(matchStart + matchLength));
+            newCaret = matchStart + text.Length;
+            statusMessage = "Replaced variant";
+        }
+        else
+        {
+            Status = "Select the phrase to replace, then click Apply";
+            return -1;
+        }
+
+        SetOutputSystem(updated);
+        outputDirty = false;
+        History.SaveOutput(History.Current, updated);
+        Status = statusMessage;
+        return newCaret;
+    }
+
+    /// <summary>Asks the provider to weave the chosen word-insight variant naturally into the current
+    /// translation, adjusting grammar, cases, and word order; falls back to local matching when no provider
+    /// is configured.</summary>
+    public async Task<bool> ApplyInsightVariantAsync(WordInsight? insight, string text)
+    {
+        if (IsBusy || string.IsNullOrEmpty(text) || OutputText.Trim().Length == 0) return false;
+        if (!settings.HasProvider) return ApplyInsightVariant(insight, text, 0, 0) >= 0;
+
+        var entry = History.Current;
+        var source = InputText?.Trim() ?? "";
+        var existing = OutputText;
+        var from = ResolveSource("auto");
+        var to = ResolveTarget(settings.TargetLang);
+        extraBusyCount++;
+        IsExtraBusy = true;
+        Status = "Applying variant…";
+        try
+        {
+            var updated = await BilledAsync(entry, source, existing,
+                u => coordinator.ApplyInsightAsync(source, existing, insight?.Word ?? "", insight?.Current ?? "", text, from, to, u));
+            if (disposed) return false;
+            if (entry is not null && !ReferenceEquals(entry, History.Current)) return false;
+            if (string.IsNullOrWhiteSpace(updated))
+                return ApplyInsightVariant(insight, text, 0, 0) >= 0;
+
+            SetOutputSystem(updated.Trim());
+            outputDirty = false;
+            History.SaveOutput(entry, OutputText);
+            Status = "Applied variant";
+            return true;
+        }
+        catch (OperationCanceledException)
+        {
+            if (!disposed && ReferenceEquals(entry, History.Current)) Status = "Variant apply cancelled";
+            return false;
+        }
+        catch (Exception ex)
+        {
+            if (disposed || !ReferenceEquals(entry, History.Current)) return false;
+            Status = ProviderErrors.StatusMessage(ex, "Apply variant", settings.Route(Chrome.Tier).BaseUrl);
+            StatusDetail = ex.Message;
+            IsError = true;
+            StatusSettingsTab = ProviderErrors.SettingsTabFor(ex);
+            return false;
+        }
+        finally
+        {
+            if (--extraBusyCount == 0) IsExtraBusy = false;
+        }
+    }
+
+    static bool TryFindInsightMatch(string output, WordInsight insight, string replacement, out int matchStart, out int matchLength)
+    {
+        matchStart = -1;
+        matchLength = 0;
+        if (output.Length == 0) return false;
+
+        var candidates = new List<string>();
+        if (!string.IsNullOrEmpty(insight.Current) && !string.Equals(insight.Current, replacement, StringComparison.Ordinal))
+            candidates.Add(insight.Current);
+        foreach (var alt in insight.Alternatives)
+        {
+            if (!string.IsNullOrEmpty(alt.Text) && !string.Equals(alt.Text, replacement, StringComparison.Ordinal))
+                candidates.Add(alt.Text);
+        }
+
+        var ordered = candidates
+            .Distinct(StringComparer.Ordinal)
+            .OrderByDescending(t => t.Length);
+
+        foreach (var comparison in new[] { StringComparison.Ordinal, StringComparison.OrdinalIgnoreCase })
+        {
+            foreach (var candidate in ordered)
+            {
+                if (TryFindBounded(output, candidate, comparison, out matchStart))
+                {
+                    matchLength = candidate.Length;
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    static bool TryFindBounded(string text, string candidate, StringComparison comparison, out int index)
+    {
+        var pos = 0;
+        while (pos <= text.Length - candidate.Length)
+        {
+            var hit = text.IndexOf(candidate, pos, comparison);
+            if (hit < 0) break;
+            var leftOk = hit == 0 || !char.IsLetterOrDigit(candidate[0]) || !char.IsLetterOrDigit(text[hit - 1]);
+            var end = hit + candidate.Length;
+            var rightOk = end == text.Length || !char.IsLetterOrDigit(candidate[^1]) || !char.IsLetterOrDigit(text[end]);
+            if (leftOk && rightOk)
+            {
+                index = hit;
+                return true;
+            }
+            pos = hit + 1;
+        }
+        index = -1;
+        return false;
+    }
+
     /// <summary>Closing a panel dismisses it for good: hidden, and dropped from the entry so a
     /// restore does not bring it back.</summary>
     [RelayCommand]
@@ -683,7 +890,8 @@ public sealed partial class TranslateViewModel : Observable, IDisposable
         run++; // a chunk or a romanisation still in flight belongs to the cleared text
         IsBusy = false;
         InputText = "";
-        OutputText = "";
+        SetOutputSystem("");
+        outputDirty = false;
         ResetResult();
         shownSource = "";
         IsStale = false;
@@ -711,6 +919,7 @@ public sealed partial class TranslateViewModel : Observable, IDisposable
     /// <summary>The DI graph disposes this on a profile swap; the child VMs hold subscriptions to shared services.</summary>
     public void Dispose()
     {
+        CommitOutputEdit();
         disposed = true;
         var prevCopyCts = Interlocked.Exchange(ref copyStatusCts, null);
         if (prevCopyCts is not null)

@@ -1,5 +1,6 @@
 using System;
 using System.Threading.Tasks;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
@@ -63,6 +64,62 @@ public partial class TranslationWorkspace : UserControl
         if (DataContext is not TranslateViewModel vm) return;
         if (sender is not Control { DataContext: Alternative { Text.Length: > 0 } alt }) return;
         await SafeUi.Guard(() => vm.CopyTextAsync(alt.Text));
+    }
+
+    void OnOutputLostFocus(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is TranslateViewModel vm)
+            vm.CommitOutputEdit();
+    }
+
+    void OnApplyAlternative(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is not TranslateViewModel vm) return;
+        if (sender is not Control { DataContext: Alternative { Text.Length: > 0 } alt }) return;
+        if (vm.ApplyAlternative(alt.Text))
+            OutputBox.CaretIndex = OutputBox.Text?.Length ?? 0;
+    }
+
+    async void OnApplyInsightVariant(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is not TranslateViewModel vm) return;
+        if (sender is not Control { DataContext: Alternative { Text.Length: > 0 } alt } control) return;
+        var insight = FindInsightContext(control);
+        var selStart = OutputBox.SelectionStart;
+        var selEnd = OutputBox.SelectionEnd;
+        if (selStart != selEnd)
+        {
+            var newCaret = vm.ApplyInsightVariant(insight, alt.Text, selStart, selEnd);
+            if (newCaret < 0) return;
+            OutputBox.SelectionStart = newCaret;
+            OutputBox.SelectionEnd = newCaret;
+            OutputBox.CaretIndex = newCaret;
+            OutputBox.Focus();
+            return;
+        }
+
+        if (vm.HasProvider)
+        {
+            await SafeUi.Guard(() => vm.ApplyInsightVariantAsync(insight, alt.Text));
+            return;
+        }
+
+        var localCaret = vm.ApplyInsightVariant(insight, alt.Text, 0, 0);
+        if (localCaret < 0) return;
+        OutputBox.SelectionStart = localCaret;
+        OutputBox.SelectionEnd = localCaret;
+        OutputBox.CaretIndex = localCaret;
+        OutputBox.Focus();
+    }
+
+    static WordInsight? FindInsightContext(Control control)
+    {
+        for (var cur = control.Parent; cur is not null; cur = cur.Parent)
+        {
+            if (cur is StyledElement { DataContext: WordInsight insight })
+                return insight;
+        }
+        return null;
     }
 
     async void OnExportSound(object? sender, RoutedEventArgs e) => await SafeUi.Guard(ExportSoundAsync);

@@ -112,9 +112,16 @@ public static class Prompts
     public static string InsightsSystem(string from, string to, string? fence = null) =>
         $"You annotate a {Languages.NameOf(from == "auto" ? "en" : from)} text translated into {Languages.NameOf(to)}. " +
         "Pick at most 4 words or short phrases of the source that carry nuance, and for each give 3 alternative renderings. " +
-        "Reply with JSON only: {\"insights\":[{\"word\":\"<source word>\",\"kind\":\"<short category, e.g. Speed and style>\"," +
+        "Reply with JSON only: {\"insights\":[{\"word\":\"<source word>\",\"current\":\"<exact matching phrase in existing translation>\",\"kind\":\"<short category, e.g. Speed and style>\"," +
         "\"alternatives\":[{\"text\":\"<render in target language>\",\"explanation\":\"<short nuance>\"}]}]}" +
         FenceNote(fence);
+
+    public static string ApplyInsightSystem(string from, string to, string? fence = null) =>
+        $"You refine a translation into {Languages.NameOf(to)}. " +
+        "The user chose an alternative rendering for one word or phrase in EXISTING TRANSLATION. " +
+        "Substitute the chosen variant naturally while keeping the rest of the translation intact, adjusting grammar, case, gender, articles, prepositions, and word order as needed so the sentence reads smoothly and preserves meaning. " +
+        "Reply with JSON only: {\"translation\":\"<updated full translation>\"}" +
+        (from == "auto" ? "" : $" The source language is {Languages.NameOf(from)}.") + FenceNote(fence);
 
     public static string TransliterationSystem(string from, string to, string? fence = null) =>
         "You romanise text. The user gives a source text and its translation into " + Languages.NameOf(to) + ". " +
@@ -125,6 +132,11 @@ public static class Prompts
 
     public static string UserText(string source, string? existing = null) =>
         existing is null ? source : $"SOURCE:\n{source}\n\nEXISTING TRANSLATION:\n{existing}";
+
+    public static string ApplyInsightUserText(string source, string existing, string sourceWord, string currentPhrase, string chosenVariant) =>
+        $"SOURCE:\n{source}\n\nEXISTING TRANSLATION:\n{existing}\n\nSOURCE PHRASE:\n{sourceWord}" +
+        (currentPhrase.Length > 0 ? $"\n\nCURRENTLY RENDERED AS:\n{currentPhrase}" : "") +
+        $"\n\nCHOSEN VARIANT:\n{chosenVariant}";
 
     /// <summary>Aux-call user turn: the payload is fenced data, like the translate path's record,
     /// so text that addresses the model cannot speak as instructions.</summary>

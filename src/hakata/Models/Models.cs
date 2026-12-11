@@ -219,7 +219,18 @@ public sealed record HistoryEntry : INotifyPropertyChanged
     public string From { get; init; } = "auto";
     public string To { get; init; } = "en";
     public string Source { get; init; } = "";
-    public string Output { get; init; } = "";
+    string output = "";
+    string originalOutput = "";
+    public string Output
+    {
+        get => output;
+        set => Set(ref output, value);
+    }
+    public string OriginalOutput
+    {
+        get => originalOutput;
+        set => Set(ref originalOutput, value);
+    }
     public DateTime At { get; init; } = DateTime.UtcNow;
     bool favorite;
 
@@ -417,6 +428,7 @@ public sealed class Alternative
 public sealed class WordInsight
 {
     public string Word { get; set; } = "";
+    public string Current { get; set; } = "";
     public string Kind { get; set; } = "";
     public List<Alternative> Alternatives { get; set; } = [];
 }

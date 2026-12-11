@@ -219,6 +219,7 @@ public sealed class History : IDisposable
             using (var db = new HistoryDbContext(tmp)) // the context takes the data source, not a built connection string
             {
                 db.Database.EnsureCreated();
+                EnsureColumns(db);
                 loaded = [.. db.Entries.OrderBy(e => EF.Property<int>(e, "Position"))];
             }
             using (var db = Open())
@@ -237,6 +238,25 @@ public sealed class History : IDisposable
         finally
         {
             StoreFile.DeleteQuietly(tmp);
+        }
+    }
+
+    static void EnsureColumns(HistoryDbContext db)
+    {
+        var conn = db.Database.GetDbConnection();
+        if (conn.State != System.Data.ConnectionState.Open) conn.Open();
+        var existing = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        using (var cmd = conn.CreateCommand())
+        {
+            cmd.CommandText = "PRAGMA table_info(\"Entries\");";
+            using var reader = cmd.ExecuteReader();
+            while (reader.Read()) existing.Add(reader.GetString(1));
+        }
+        if (!existing.Contains("OriginalOutput"))
+        {
+            using var alter = conn.CreateCommand();
+            alter.CommandText = "ALTER TABLE \"Entries\" ADD COLUMN \"OriginalOutput\" TEXT NOT NULL DEFAULT '';";
+            alter.ExecuteNonQuery();
         }
     }
 

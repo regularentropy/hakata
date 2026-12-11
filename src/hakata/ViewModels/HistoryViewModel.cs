@@ -286,6 +286,16 @@ public sealed partial class HistoryViewModel : Observable
         history.Save();
     }
 
+    /// <summary>Persists a post-edited or variant-substituted translation onto the entry.</summary>
+    public void SaveOutput(HistoryEntry? entry, string output)
+    {
+        if (entry is null || !history.Entries.Contains(entry)) return;
+        if (entry.OriginalOutput.Length == 0 && entry.Output.Length > 0)
+            entry.OriginalOutput = entry.Output;
+        entry.Output = output;
+        history.Save();
+    }
+
     void Toggle(HistoryEntry entry)
     {
         entry.Favorite = !entry.Favorite;

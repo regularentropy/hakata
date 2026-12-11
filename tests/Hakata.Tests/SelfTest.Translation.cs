@@ -2051,4 +2051,265 @@ public partial class SelfTest
         Assert.Contains("translate \"API key\" as \"ключ API\"", autoPrompt);
         Assert.Contains("keep \"Hakata\" untranslated", autoPrompt);
     }
+
+    [Fact]
+    public void PostEditOutputPersistsToHistoryAndClearDoesNotEraseIt()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "hakata-test-" + Guid.NewGuid().ToString("n"));
+        try
+        {
+            var history = new History(dir);
+            var entry = new HistoryEntry { Source = "hello", Output = "hallo", From = "en", To = "de" };
+            history.Add(entry);
+            using var http = new HttpClient();
+            using var vm = NewTranslateVm(new AppSettings(), dir, http, history);
+
+            vm.History.SelectedEntry = entry;
+            Assert.Equal("hallo", vm.OutputText);
+
+            vm.OutputText = "hallo, Welt!";
+            vm.CommitOutputEdit();
+            Assert.Equal("hallo, Welt!", entry.Output);
+
+            vm.ClearInputCommand.Execute(null);
+            Assert.Equal("", vm.OutputText);
+            Assert.Equal("hallo, Welt!", entry.Output);
+
+            using var reloaded = new History(dir);
+            reloaded.Load();
+            Assert.Single(reloaded.Entries);
+            Assert.Equal("hallo, Welt!", reloaded.Entries[0].Output);
+        }
+        finally
+        {
+            try { Directory.Delete(dir, recursive: true); } catch { }
+        }
+    }
+
+    [Fact]
+    public void ApplyAlternativeReplacesOutputAndPersists()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "hakata-test-" + Guid.NewGuid().ToString("n"));
+        try
+        {
+            var history = new History(dir);
+            var entry = new HistoryEntry { Source = "hello", Output = "hallo", From = "en", To = "de" };
+            history.Add(entry);
+            using var http = new HttpClient();
+            using var vm = NewTranslateVm(new AppSettings(), dir, http, history);
+            vm.History.SelectedEntry = entry;
+
+            Assert.False(vm.ApplyAlternative(""));
+            Assert.True(vm.ApplyAlternative("Guten Tag"));
+            Assert.Equal("Guten Tag", vm.OutputText);
+            Assert.Equal("Guten Tag", entry.Output);
+            Assert.Equal("Applied alternative", vm.Status);
+
+            using var reloaded = new History(dir);
+            reloaded.Load();
+            Assert.Equal("Guten Tag", reloaded.Entries[0].Output);
+        }
+        finally
+        {
+            try { Directory.Delete(dir, recursive: true); } catch { }
+        }
+    }
+
+    [Fact]
+    public void ApplyInsightVariantSubstitutesSelectionSiblingOrCursor()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "hakata-test-" + Guid.NewGuid().ToString("n"));
+        try
+        {
+            var history = new History(dir);
+            var entry = new HistoryEntry { Source = "That is a fast way", Output = "Das ist ein schneller Weg", From = "en", To = "de" };
+            history.Add(entry);
+            using var http = new HttpClient();
+            using var vm = NewTranslateVm(new AppSettings(), dir, http, history);
+            vm.History.SelectedEntry = entry;
+
+            var insight = new WordInsight
+            {
+                Word = "fast",
+                Kind = "Speed",
+                Alternatives =
+                [
+                    new Alternative { Text = "schneller" },
+                    new Alternative { Text = "rascher" },
+                    new Alternative { Text = "flink" },
+                ],
+            };
+
+            // 1. Replace explicit selection ("schneller" at [12..21])
+            var caret1 = vm.ApplyInsightVariant(insight, "rascher", 12, 21);
+            Assert.Equal(19, caret1);
+            Assert.Equal("Das ist ein rascher Weg", vm.OutputText);
+            Assert.Equal("Replaced selection", vm.Status);
+
+            // 2. No selection: replace sibling variant ("rascher" -> "flink")
+            var caret2 = vm.ApplyInsightVariant(insight, "flink", 0, 0);
+            Assert.Equal(17, caret2);
+            Assert.Equal("Das ist ein flink Weg", vm.OutputText);
+            Assert.Equal("Replaced variant", vm.Status);
+
+            // 3. Word-boundary guard & no blind append at cursor when no match exists
+            vm.OutputText = "information";
+            var shortInsight = new WordInsight
+            {
+                Word = "at",
+                Alternatives = [new Alternative { Text = "in" }, new Alternative { Text = "on" }],
+            };
+            var caret3 = vm.ApplyInsightVariant(shortInsight, "on", 0, 0);
+            Assert.Equal(-1, caret3);
+            Assert.Equal("information", vm.OutputText);
+            Assert.Equal("Select the phrase to replace, then click Apply", vm.Status);
+
+            // 4. Match via WordInsight.Current even when Current is not in Alternatives
+            vm.OutputText = "Das ist ein prompter Weg";
+            var currentInsight = new WordInsight
+            {
+                Word = "fast",
+                Current = "prompter",
+                Alternatives = [new Alternative { Text = "flink" }],
+            };
+            var caret4 = vm.ApplyInsightVariant(currentInsight, "flink", 0, 0);
+            Assert.Equal(17, caret4);
+            Assert.Equal("Das ist ein flink Weg", vm.OutputText);
+            Assert.Equal("Replaced variant", vm.Status);
+            Assert.Equal("Das ist ein flink Weg", entry.Output);
+        }
+        finally
+        {
+            try { Directory.Delete(dir, recursive: true); } catch { }
+        }
+    }
+
+    [Fact]
+    public void RevertOutputRestoresOriginalTranslation()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "hakata-test-" + Guid.NewGuid().ToString("n"));
+        try
+        {
+            var history = new History(dir);
+            var entry = new HistoryEntry { Source = "hello", Output = "hallo", OriginalOutput = "hallo", From = "en", To = "de" };
+            history.Add(entry);
+            using var http = new HttpClient();
+            using var vm = NewTranslateVm(new AppSettings(), dir, http, history);
+
+            vm.History.SelectedEntry = entry;
+            Assert.False(vm.CanRevertOutput);
+
+            Assert.True(vm.ApplyAlternative("Guten Tag"));
+            Assert.True(vm.CanRevertOutput);
+            Assert.Equal("Guten Tag", vm.OutputText);
+
+            vm.RevertOutputCommand.Execute(null);
+            Assert.False(vm.CanRevertOutput);
+            Assert.Equal("hallo", vm.OutputText);
+            Assert.Equal("hallo", entry.Output);
+            Assert.Equal("Reverted to original translation", vm.Status);
+
+            using var reloaded = new History(dir);
+            reloaded.Load();
+            Assert.Equal("hallo", reloaded.Entries[0].Output);
+            Assert.Equal("hallo", reloaded.Entries[0].OriginalOutput);
+        }
+        finally
+        {
+            try { Directory.Delete(dir, recursive: true); } catch { }
+        }
+    }
+
+    [Fact]
+    public async Task ApplyInsightVariantAsyncRewritesViaProviderAndPreservesOriginal()
+    {
+        var prefix = LocalPrefix();
+        using var listener = StartMock(prefix, async ctx =>
+        {
+            ctx.Response.ContentType = "application/json";
+            await ctx.Response.OutputStream.WriteAsync(System.Text.Encoding.UTF8.GetBytes(
+                "{\"choices\":[{\"message\":{\"content\":\"{\\\"translation\\\":\\\"Это стремительный способ решить задачу\\\"}\"}}],\"usage\":{\"prompt_tokens\":10,\"completion_tokens\":8}}"));
+            ctx.Response.Close();
+        }, "apply insight: mock server start: ");
+        if (listener is null) return;
+
+        var settings = new AppSettings
+        {
+            Providers = [new ProviderConfig { Name = "p", BaseUrl = prefix + "v1", ApiKey = "test-key", Model = "mock" }],
+            SourceLang = "en", TargetLang = "ru",
+        };
+        var dir = Path.Combine(Path.GetTempPath(), "hakata-test-" + Guid.NewGuid().ToString("n"));
+        try
+        {
+            var history = new History(dir);
+            var entry = new HistoryEntry
+            {
+                Source = "This is a fast way to solve the problem",
+                Output = "Это быстрый способ решить задачу",
+                OriginalOutput = "Это быстрый способ решить задачу",
+                From = "en",
+                To = "ru",
+            };
+            history.Add(entry);
+            using var http = new HttpClient();
+            using var vm = NewTranslateVm(settings, dir, http, history);
+            vm.History.SelectedEntry = entry;
+
+            var insight = new WordInsight
+            {
+                Word = "fast",
+                Current = "быстрый",
+                Alternatives = [new Alternative { Text = "стремительный" }],
+            };
+
+            Assert.True(await vm.ApplyInsightVariantAsync(insight, "стремительный"));
+            Assert.Equal("Это стремительный способ решить задачу", vm.OutputText);
+            Assert.Equal("Это стремительный способ решить задачу", entry.Output);
+            Assert.Equal("Это быстрый способ решить задачу", entry.OriginalOutput);
+            Assert.True(vm.CanRevertOutput);
+        }
+        finally
+        {
+            listener.Stop();
+            try { Directory.Delete(dir, recursive: true); } catch { }
+        }
+    }
+
+    [Fact]
+    public void HistoryLoadsLegacyDbWithoutOriginalOutputColumn()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "hakata-test-" + Guid.NewGuid().ToString("n"));
+        try
+        {
+            using (var seed = new History(dir))
+            {
+                seed.Add(new HistoryEntry { Source = "hi", Output = "hallo", OriginalOutput = "hallo", From = "en", To = "de" });
+            }
+            var dbPath = Path.Combine(dir, "history.db");
+            var key = HistoryCrypto.LoadKey(dir)!;
+            var plain = HistoryCrypto.Decrypt(key, File.ReadAllBytes(dbPath));
+            var tmp = Path.Combine(dir, "legacy.db");
+            File.WriteAllBytes(tmp, plain);
+            using (var conn = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={tmp};Pooling=false"))
+            {
+                conn.Open();
+                using var cmd = conn.CreateCommand();
+                cmd.CommandText = "ALTER TABLE \"Entries\" DROP COLUMN \"OriginalOutput\";";
+                cmd.ExecuteNonQuery();
+            }
+            File.WriteAllBytes(dbPath, HistoryCrypto.Encrypt(key, File.ReadAllBytes(tmp)));
+            File.Delete(tmp);
+
+            using var loaded = new History(dir);
+            loaded.Load();
+            Assert.Null(loaded.RecoveryNotice);
+            Assert.Single(loaded.Entries);
+            Assert.Equal("hallo", loaded.Entries[0].Output);
+            Assert.Equal("", loaded.Entries[0].OriginalOutput);
+        }
+        finally
+        {
+            try { Directory.Delete(dir, recursive: true); } catch { }
+        }
+    }
 }

@@ -18,6 +18,7 @@ public sealed class TranslationCoordinator(ITranslationProvider provider, AppSet
     CancellationTokenSource? auxCts;
     CancellationTokenSource? altCts;
     CancellationTokenSource? insightsCts;
+    CancellationTokenSource? applyInsightCts;
     readonly object pendingLock = new();
     double pendingCost;
     TokenUsage? pendingUsage;
@@ -69,6 +70,7 @@ public sealed class TranslationCoordinator(ITranslationProvider provider, AppSet
         auxCts?.Cancel();
         altCts?.Cancel();
         insightsCts?.Cancel();
+        applyInsightCts?.Cancel();
     }
 
     /// <summary>Streams the translation: <paramref name="onText"/> gets the whole text so far.</summary>
@@ -123,6 +125,10 @@ public sealed class TranslationCoordinator(ITranslationProvider provider, AppSet
 
     public Task<List<WordInsight>> InsightsAsync(string source, string output, string from, string to, Action<TokenUsage>? onUsage = null) =>
         TrackAsync(() => provider.InsightsAsync(source, output, from, to, BeginExtra(ref insightsCts), onUsage));
+
+    public Task<string> ApplyInsightAsync(string source, string existing, string sourceWord, string currentPhrase, string chosenVariant,
+        string from, string to, Action<TokenUsage>? onUsage = null) =>
+        TrackAsync(() => provider.ApplyInsightAsync(source, existing, sourceWord, currentPhrase, chosenVariant, from, to, BeginExtra(ref applyInsightCts), onUsage));
 
     /// <summary>
     /// Runs beside a finished translation, so it gets its own token: a new run would cancel
@@ -185,6 +191,7 @@ public sealed class TranslationCoordinator(ITranslationProvider provider, AppSet
             To = to,
             Source = text,
             Output = output,
+            OriginalOutput = output,
             At = DateTime.UtcNow,
             PromptTokens = total.PromptTokens,
             CompletionTokens = total.CompletionTokens,
@@ -201,6 +208,7 @@ public sealed class TranslationCoordinator(ITranslationProvider provider, AppSet
         cts = new CancellationTokenSource();
         altCts?.Cancel();
         insightsCts?.Cancel();
+        applyInsightCts?.Cancel();
         return cts.Token;
     }
 

@@ -88,6 +88,7 @@ public partial class MainWindow : Window, TranslateViewModel.IKeyboardHost
         };
         Closing += (_, _) =>
         {
+            ViewModel.CommitOutputEdit();
             SaveGeometry();
             try { settingsService.Save(); } catch (Exception ex) { Program.LogCrash(ex); }
         };

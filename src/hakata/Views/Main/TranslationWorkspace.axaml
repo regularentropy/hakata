@@ -59,8 +59,12 @@
         <Border Classes="paneHead">
           <Grid ColumnDefinitions="Auto,*">
             <TextBlock Classes="paneTitle" Text="Translation" VerticalAlignment="Center"
-                       ToolTip.Tip="What the provider returned for the source text"/>
+                       ToolTip.Tip="Translation result — edit directly or apply alternatives below"/>
             <WrapPanel Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center">
+              <c:IconButton x:Name="RevertOutputButton" Icon="Restore" Classes="paneAction"
+                            Command="{Binding RevertOutputCommand}" IsVisible="{Binding CanRevertOutput}"
+                            ToolTip.Tip="Revert to the original translation"
+                            AutomationProperties.Name="Revert to original translation"/>
               <c:IconButton x:Name="CopyButton" Icon="ContentCopy" Classes="paneAction"
                             Click="OnCopy" IsEnabled="{Binding HasOutput}"
                             ToolTip.Tip="Copy the translation to the clipboard (Ctrl+C on a selection)"
@@ -104,10 +108,11 @@
         <ScrollViewer x:Name="OutputScroll" Grid.Row="2">
           <StackPanel Classes.stale="{Binding IsStale}" Margin="14,12,14,14" Spacing="12">
             <Grid>
-              <TextBox x:Name="OutputBox" Classes="bare body" Text="{Binding OutputText, Mode=OneWay}" AcceptsReturn="True"
-                       TextWrapping="Wrap" IsReadOnly="True"
+              <TextBox x:Name="OutputBox" Classes="bare body" Text="{Binding OutputText, Mode=TwoWay}" AcceptsReturn="True"
+                       TextWrapping="Wrap" IsReadOnly="{Binding IsBusy}"
                        Background="Transparent"
                        VerticalContentAlignment="Top"
+                       LostFocus="OnOutputLostFocus"
                        AutomationProperties.Name="Translation result"/>
               <TextBlock x:Name="OutputHint" IsVisible="{Binding OutputHintVisible}" IsHitTestVisible="False"
                          Margin="0,1" Classes="body" Foreground="{DynamicResource TextFaint}" VerticalAlignment="Top"
@@ -141,10 +146,16 @@
                             <TextBlock Text="{Binding Explanation}" Classes="small" TextWrapping="Wrap"
                                        Foreground="{DynamicResource TextMuted}" IsVisible="{Binding HasExplanation}"/>
                           </StackPanel>
-                          <c:IconButton Grid.Column="1" Icon="ContentCopy" Padding="7,3" Margin="8,0,0,0"
-                                        VerticalAlignment="Top" Click="OnCopyAlternative"
-                                        ToolTip.Tip="Copy this alternative to the clipboard"
-                                        AutomationProperties.Name="Copy this alternative"/>
+                          <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4" Margin="8,0,0,0" VerticalAlignment="Top">
+                            <c:IconButton Icon="Check" Padding="7,3"
+                                          Click="OnApplyAlternative"
+                                          ToolTip.Tip="Use this alternative as the translation"
+                                          AutomationProperties.Name="Use this alternative"/>
+                            <c:IconButton Icon="ContentCopy" Padding="7,3"
+                                          Click="OnCopyAlternative"
+                                          ToolTip.Tip="Copy this alternative to the clipboard"
+                                          AutomationProperties.Name="Copy this alternative"/>
+                          </StackPanel>
                         </Grid>
                       </Border>
                     </DataTemplate>
@@ -185,10 +196,16 @@
                                     <TextBlock Classes="field" TextWrapping="Wrap"
                                                Text="{Binding Explanation}" IsVisible="{Binding HasExplanation}"/>
                                   </StackPanel>
-                                  <c:IconButton Grid.Column="1" Icon="ContentCopy" Padding="6,2" Margin="6,0,0,0"
-                                                VerticalAlignment="Top" Click="OnCopyAlternative"
-                                                ToolTip.Tip="Copy this variant to the clipboard"
-                                                AutomationProperties.Name="Copy this variant"/>
+                                  <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4" Margin="6,0,0,0" VerticalAlignment="Top">
+                                    <c:IconButton Icon="Check" Padding="6,2"
+                                                  Click="OnApplyInsightVariant"
+                                                  ToolTip.Tip="Apply this variant to the translation (replaces selection, or adapts the sentence naturally)"
+                                                  AutomationProperties.Name="Use this variant"/>
+                                    <c:IconButton Icon="ContentCopy" Padding="6,2"
+                                                  Click="OnCopyAlternative"
+                                                  ToolTip.Tip="Copy this variant to the clipboard"
+                                                  AutomationProperties.Name="Copy this variant"/>
+                                  </StackPanel>
                                 </Grid>
                               </Border>
                             </DataTemplate>

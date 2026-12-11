@@ -21,6 +21,7 @@ public interface ITranslationProvider
     Task<string> DetectAsync(string text, CancellationToken ct, Action<TokenUsage>? onUsage = null);
     Task<(string Description, List<Alternative> Items)> AlternativesAsync(string text, string existing, string from, string to, CancellationToken ct, Action<TokenUsage>? onUsage = null);
     Task<List<WordInsight>> InsightsAsync(string text, string translation, string from, string to, CancellationToken ct, Action<TokenUsage>? onUsage = null);
+    Task<string> ApplyInsightAsync(string source, string existing, string sourceWord, string currentPhrase, string chosenVariant, string from, string to, CancellationToken ct, Action<TokenUsage>? onUsage = null);
 
     /// <summary>Latin-letter spellings of both sides; empty side means it needs none.</summary>
     Task<(string Source, string Translation)> TransliterationAsync(string text, string translation, string from, string to, CancellationToken ct, Action<TokenUsage>? onUsage = null);
@@ -149,12 +150,24 @@ public sealed partial class OpenAiCompatibleProvider(HttpClient http, AppSetting
         var list = new List<WordInsight>();
         foreach (var el in Jsons.Elements(root, "insights"))
         {
-            var insight = new WordInsight { Word = Jsons.Str(el, "word"), Kind = Jsons.Str(el, "kind") };
+            var insight = new WordInsight { Word = Jsons.Str(el, "word"), Current = Jsons.Str(el, "current"), Kind = Jsons.Str(el, "kind") };
             foreach (var a in Jsons.Elements(el, "alternatives"))
                 insight.Alternatives.Add(new Alternative { Text = Jsons.Str(a, "text"), Explanation = Jsons.Str(a, "explanation") });
             if (insight.Word.Length > 0 && insight.Alternatives.Count > 0) list.Add(insight);
         }
         return list;
+    }
+
+    public async Task<string> ApplyInsightAsync(
+        string source, string existing, string sourceWord, string currentPhrase, string chosenVariant,
+        string from, string to, CancellationToken ct, Action<TokenUsage>? onUsage = null)
+    {
+        var fence = NewFence();
+        var raw = await CompleteAsync(settings.Route(settings.Tier),
+            Prompts.ApplyInsightSystem(from, to, fence),
+            Prompts.FencedUserText(Prompts.ApplyInsightUserText(source, existing, sourceWord, currentPhrase, chosenVariant), fence),
+            0.2, ct, onUsage);
+        return Jsons.TryGet(raw, "translation") ?? "";
     }
 
     public async Task<(string Source, string Translation)> TransliterationAsync(
