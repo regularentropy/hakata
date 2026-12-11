@@ -369,7 +369,12 @@ public partial class SelfTest
         var meta = new AppMetadata();
         var release = new UpdateResponse("9.9.9", "https://example.test/r", "notes");
         Assert.True(new UpdateViewModel(release, meta, new FakeInstaller(false, false)).State == UpdateViewState.InfoPortable, "portable build informs only");
-        Assert.True(new UpdateViewModel(release, meta, new FakeInstaller(true, false)).State == UpdateViewState.InfoElevated, "elevated build informs only");
+        var elevated = new UpdateViewModel(release, meta, new FakeInstaller(true, false));
+        Assert.True(elevated.State == UpdateViewState.InfoElevated && elevated.StateText.Contains("relaunch normally"),
+            "elevated build without pending update asks to relaunch normally");
+        var elevatedPending = new UpdateViewModel(release, meta, new FakeInstaller(true, false, pending: "9.9.9"));
+        Assert.True(elevatedPending.State == UpdateViewState.InfoElevated && elevatedPending.StateText.Contains("v9.9.9"),
+            "elevated build with pending update names the staged version");
         var staged = new UpdateViewModel(release, meta, new FakeInstaller(true, true, pending: "9.9.9"));
         Assert.True(staged.State == UpdateViewState.Staged && staged.ShowRestart && staged.IgnoreText == "Discard download", "a package staged earlier opens in the staged state");
 

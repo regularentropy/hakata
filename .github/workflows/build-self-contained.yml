@@ -30,6 +30,18 @@ jobs:
       # package against the SHA-256 in RELEASES over HTTPS. Pinned to the library's version.
       - name: Install vpk
         run: dotnet tool install --global vpk --version 1.2.161
+      # Fetch the latest published package first so vpk pack can compute a delta nupkg against it.
+      - name: Download previous Velopack release (for deltas)
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $env:PATH += ";" + (Join-Path $env:USERPROFILE ".dotnet\tools")
+          vpk download github --repoUrl "https://github.com/$env:GITHUB_REPOSITORY" --outputDir ./Releases --token $env:GH_TOKEN
+          if ($LASTEXITCODE -ne 0) {
+            Write-Warning "No previous Velopack release downloaded (first release or fetch failed); packing full package only."
+            if (Test-Path ./Releases) { Remove-Item ./Releases -Recurse -Force }
+          }
       # Optional Authenticode (vars.CODE_SIGNING == 'true' plus the pfx secrets).
       - name: Pack Velopack release
         shell: pwsh
@@ -49,6 +61,9 @@ jobs:
           try {
             vpk pack --packId Hakata --packVersion ${{ steps.version.outputs.VERSION }} --packDir ./publish/win-x64 --mainExe hakata.exe --icon src/hakata/Assets/app.ico @signArgs
             if ($LASTEXITCODE -ne 0) { throw "vpk pack failed" }
+            # Drop the previous release's .nupkg fetched for delta diffing so only the new version is hashed and uploaded.
+            $ver = "${{ steps.version.outputs.VERSION }}"
+            Get-ChildItem ./Releases -Filter "*.nupkg" -File | Where-Object { $_.Name -notlike "Hakata-$ver-*.nupkg" } | Remove-Item -Force
           } finally {
             if ($cert -and (Test-Path $cert)) { Remove-Item $cert -Force }
           }

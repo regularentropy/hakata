@@ -20,6 +20,7 @@ public partial class App : Application
 {
     ServiceProvider? services;
     bool switching;
+    bool updating;
 
     /// <summary>A raise signal that arrived before a MainWindow existed; drained once one does.</summary>
     static volatile bool pendingRaise;
@@ -27,6 +28,14 @@ public partial class App : Application
     /// <summary>True while a profile hot-swap is in flight; a second Switch call must stay silent
     /// instead of flashing a false "Could not switch" error.</summary>
     public bool IsSwitching => switching;
+
+    /// <summary>True while shutting down to apply a staged Velopack update; open dialogs must not
+    /// cancel Shutdown() or Update.exe will time out waiting for the process to exit.</summary>
+    public bool IsUpdating
+    {
+        get => updating;
+        internal set => updating = value;
+    }
 
     public override void Initialize()
     {

@@ -54,8 +54,8 @@ internal sealed partial class UpdateViewModel : Observable
         this.metadata = metadata;
         this.installer = installer ?? new VelopackInstaller(metadata);
         this.ignore = ignore;
-        // a package staged before this window opened already names its version
-        if (this.installer.CanStage && this.installer.HasPendingUpdate) stagedVersion = this.installer.PendingVersion;
+        // a package staged before this window opened already names its version (including when elevated)
+        if (this.installer.HasPendingUpdate) stagedVersion = this.installer.PendingVersion;
         Render(this.installer.CanStage
             ? this.installer.HasPendingUpdate ? UpdateViewState.Staged : UpdateViewState.Ready
             : this.installer.IsAvailable ? UpdateViewState.InfoElevated : UpdateViewState.InfoPortable);
@@ -80,7 +80,9 @@ internal sealed partial class UpdateViewModel : Observable
     {
         UpdateViewState.InfoPortable =>
             "Portable: verify the zip against SHA256SUMS.txt on the release page, then unpack it over this folder. Settings are kept.",
-        UpdateViewState.InfoElevated => "Applies on the next launch without admin rights.",
+        UpdateViewState.InfoElevated => stagedVersion is { Length: > 0 }
+            ? $"v{stagedVersion} downloaded — applies on the next launch without admin rights."
+            : "Running as administrator — relaunch normally to download and install updates, or use the release page.",
         UpdateViewState.Downloading => "Downloading…",
         UpdateViewState.DownloadFailed => "The download could not be completed — try again, or use the release page.",
         UpdateViewState.Staged => $"v{stagedVersion} downloaded — applies on next restart.",

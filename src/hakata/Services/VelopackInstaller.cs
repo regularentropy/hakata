@@ -50,7 +50,9 @@ internal sealed class VelopackInstaller : IUpdateInstaller
     const int MaxDiscardWalk = 8;
 
     readonly AppMetadata metadata;
-    // shared by every instance, so the window downloads exactly what the check announced
+    // shared by every instance, so the window downloads exactly what the check announced;
+    // guarded by gate because startup check and UI actions run on different threads
+    static readonly object gate = new();
     static UpdateManager? manager;
     static UpdateInfo? lastInfo;
 
@@ -62,8 +64,12 @@ internal sealed class VelopackInstaller : IUpdateInstaller
         {
             try
             {
-                manager ??= new UpdateManager(new GithubSource($"https://github.com/{metadata.Author}/{metadata.RepositoryName}", null, false));
-                return manager.IsInstalled ? manager : null;
+                UpdateManager m;
+                lock (gate)
+                {
+                    m = manager ??= new UpdateManager(new GithubSource($"https://github.com/{metadata.Author}/{metadata.RepositoryName}", null, false));
+                }
+                return m.IsInstalled ? m : null;
             }
             catch (Exception) { return null; }
         }
@@ -81,20 +87,39 @@ internal sealed class VelopackInstaller : IUpdateInstaller
     {
         if (Manager is not { } m) return null;
         // Velopack's check has no cancellation of its own; the token only shortens the wait
-        lastInfo = await m.CheckForUpdatesAsync().WaitAsync(cancellationToken).ConfigureAwait(false);
-        return lastInfo?.TargetFullRelease.Version.ToString();
+        var info = await m.CheckForUpdatesAsync().WaitAsync(cancellationToken).ConfigureAwait(false);
+        lock (gate) lastInfo = info;
+        return info?.TargetFullRelease.Version.ToString();
     }
 
     public async Task<string?> DownloadAsync(IProgress<double> progress, CancellationToken cancellationToken = default)
     {
         // an elevated process never stages: the update applies on the next normal launch
         if (Manager is not { } m || IsElevated()) return null;
-        var info = lastInfo ?? await m.CheckForUpdatesAsync().WaitAsync(cancellationToken).ConfigureAwait(false);
-        if (info is null) return null;
-        // Velopack verifies each package against the SHA-256 in RELEASES over HTTPS here;
-        // it reports 0-100, the window works in 0-1
-        await m.DownloadUpdatesAsync(info, p => progress.Report(p / 100.0), cancellationToken).ConfigureAwait(false);
-        return info.TargetFullRelease.Version.ToString();
+        UpdateInfo? info;
+        lock (gate) info = lastInfo;
+        if (info is null)
+        {
+            info = await m.CheckForUpdatesAsync().WaitAsync(cancellationToken).ConfigureAwait(false);
+            if (info is null) return null;
+            lock (gate) lastInfo = info;
+        }
+        try
+        {
+            // Velopack verifies each package against the SHA-256 in RELEASES over HTTPS here;
+            // it reports 0-100, the window works in 0-1
+            await m.DownloadUpdatesAsync(info, p => progress.Report(p / 100.0), cancellationToken).ConfigureAwait(false);
+            return info.TargetFullRelease.Version.ToString();
+        }
+        catch (Exception)
+        {
+            // clear a potentially stale UpdateInfo so a retry queries fresh release metadata
+            lock (gate)
+            {
+                if (ReferenceEquals(lastInfo, info)) lastInfo = null;
+            }
+            throw;
+        }
     }
 
     public bool WaitExitThenApply()
@@ -129,6 +154,7 @@ internal sealed class VelopackInstaller : IUpdateInstaller
                 removed = true;
             }
             if (!removed) return UpdateOutcome.NothingToDo;
+            lock (gate) lastInfo = null;
             return m.UpdatePendingRestart is null ? UpdateOutcome.Succeeded : UpdateOutcome.Failed;
         }
         catch (Exception)

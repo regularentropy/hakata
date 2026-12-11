@@ -31,12 +31,12 @@ public partial class SettingsWindow : Window
         InitializeComponent();
         DataContext = viewModel;
         viewModel.CloseRequested += (_, _) => { closeConfirmed = true; Close(); };
-        // closing via the window chrome with unsaved edits asks first; a profile hot-swap closes
-        // this window as part of the swap and must not block on a prompt
+        // closing via the window chrome with unsaved edits asks first; a profile hot-swap or update
+        // restart closes this window as part of the transition and must not block on a prompt
         Closing += (_, e) =>
         {
             if (closeConfirmed || !viewModel.IsDirty) return;
-            if (Application.Current is App { IsSwitching: true }) return;
+            if (Application.Current is App { IsSwitching: true } or App { IsUpdating: true }) return;
             e.Cancel = true;
             _ = SafeUi.Guard(ConfirmDiscardAsync);
         };

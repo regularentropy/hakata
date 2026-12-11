@@ -297,6 +297,66 @@ public class UiTests : SelfTestBase
     }
 
     /// <summary>
+    /// Arming an update restart marks the app as updating so a dirty Settings dialog does not cancel
+    /// Shutdown() with a discard prompt while Update.exe waits for process exit.
+    /// </summary>
+    [AvaloniaFact]
+    public void UpdateRestartBypassesDirtySettingsPrompt()
+    {
+        var app = Assert.IsType<App>(Application.Current);
+        using var services = AppServices.Create();
+        var settingsWindow = services.GetRequiredService<SettingsWindow>();
+        var settingsVm = Assert.IsType<SettingsViewModel>(settingsWindow.DataContext);
+        settingsWindow.Show();
+        Pump(20);
+
+        settingsVm.About.AutoCheck = !settingsVm.About.AutoCheck;
+        Assert.True(settingsVm.IsDirty, "toggling AutoCheck must mark settings dirty");
+
+        var updaterVm = new UpdateViewModel(
+            new UpdateResponse("1.3.0", "https://example.invalid/x", "notes"),
+            new AppMetadata(),
+            new ArmedRestartInstaller());
+        var updaterWindow = new UpdaterWindow(updaterVm);
+        updaterWindow.Show();
+        Pump(10);
+
+        try
+        {
+            updaterVm.RestartCommand.Execute(null);
+            Pump(10);
+            Assert.True(app.IsUpdating, "RestartCommand must mark the app as updating");
+
+            var cancelled = false;
+            settingsWindow.Closing += (_, e) => cancelled = e.Cancel;
+            settingsWindow.Close();
+            Pump(10);
+            Assert.False(cancelled, "dirty settings must not cancel close during an update restart");
+            Assert.False(settingsWindow.IsVisible, "settings window must close during an update restart");
+        }
+        finally
+        {
+            app.IsUpdating = false;
+            if (settingsWindow.IsVisible) settingsWindow.Close();
+            if (updaterWindow.IsVisible) updaterWindow.Close();
+        }
+    }
+
+    sealed class ArmedRestartInstaller : IUpdateInstaller
+    {
+        public bool IsAvailable => true;
+        public bool CanStage => true;
+        public bool HasPendingUpdate => true;
+        public string? PendingVersion => "1.3.0";
+        public System.Threading.Tasks.Task<string?> CheckAsync(System.Threading.CancellationToken cancellationToken = default) =>
+            System.Threading.Tasks.Task.FromResult<string?>("1.3.0");
+        public System.Threading.Tasks.Task<string?> DownloadAsync(IProgress<double> progress, System.Threading.CancellationToken cancellationToken = default) =>
+            System.Threading.Tasks.Task.FromResult<string?>("1.3.0");
+        public bool WaitExitThenApply() => true;
+        public UpdateOutcome DiscardPending() => UpdateOutcome.Succeeded;
+    }
+
+    /// <summary>
     /// Every NumericUpDown in the settings dialog must render its up/down spinner pair at identical
     /// widths: the pair shares one StackPanel, so a wider button pushes its neighbour onto the
     /// control's rounded edge (#0086). Reads the laid-out widths of both template buttons.

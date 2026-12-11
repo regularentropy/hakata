@@ -33,6 +33,7 @@ public partial class UpdaterWindow : Window
         // Update.exe is armed and waits for this process: leave the app so it can apply the package
         vm.ExitRequested += () =>
         {
+            if (Application.Current is App app) app.IsUpdating = true;
             Close();
             (Application.Current?.ApplicationLifetime as Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime)
                 ?.Shutdown();
