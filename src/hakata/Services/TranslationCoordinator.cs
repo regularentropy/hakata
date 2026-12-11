@@ -85,13 +85,18 @@ public sealed class TranslationCoordinator(ITranslationProvider provider, AppSet
     {
         var ct = Begin();
         var started = DateTime.UtcNow;
+        var resolvedFrom = from;
         if (from == "auto")
         {
             TokenUsage? detected = null;
             var iso = await provider.DetectAsync(text, ct, u => detected = u);
             // the detect request is paid even when it answers nothing: it rides the run's entry
             AddPendingUsage(detected ?? TokenUsage.EstimatedFor(text, ""));
-            if (iso != "auto") onDetected?.Invoke(iso);
+            if (iso != "auto")
+            {
+                resolvedFrom = iso;
+                onDetected?.Invoke(iso);
+            }
         }
 
         var buffer = new StringBuilder();
@@ -116,7 +121,7 @@ public sealed class TranslationCoordinator(ITranslationProvider provider, AppSet
 
         // providers that never send a usage chunk still get an honest, labelled estimate
         var usage = reported ?? TokenUsage.EstimatedFor(text, buffer.ToString());
-        var entry = NewEntry(from, to, text, buffer.ToString(), usage);
+        var entry = NewEntry(resolvedFrom, to, text, buffer.ToString(), usage);
         history.Add(entry);
         return new TranslationOutcome(entry, DateTime.UtcNow - started, usage, truncated);
     }

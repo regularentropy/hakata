@@ -2440,4 +2440,66 @@ public partial class SelfTest
             try { Directory.Delete(dir, recursive: true); } catch { }
         }
     }
+
+    [Fact]
+    public async Task AutoDetectedSourceLanguageIsSavedOnHistoryEntryAndRestored()
+    {
+        var prefix = LocalPrefix();
+        using var listener = StartMock(prefix, async ctx =>
+        {
+            using var reader = new StreamReader(ctx.Request.InputStream);
+            var body = await reader.ReadToEndAsync();
+            ctx.Response.ContentType = "application/json";
+            if (body.Contains("Identify the language"))
+            {
+                await ctx.Response.OutputStream.WriteAsync(System.Text.Encoding.UTF8.GetBytes(
+                    "{\"choices\":[{\"message\":{\"content\":\"{\\\"iso\\\":\\\"ja\\\",\\\"label\\\":\\\"Japanese\\\",\\\"is_mixed\\\":false}\"}}]}"));
+                ctx.Response.Close();
+                return;
+            }
+            await WriteSse(ctx,
+                "data: {\"choices\":[{\"delta\":{\"content\":\"Hello\"}}]}\n\n",
+                "data: [DONE]\n\n");
+        }, "auto-detect history: mock server start: ");
+        if (listener is null) return;
+
+        var settings = new AppSettings
+        {
+            Providers = [new ProviderConfig { Name = "p", BaseUrl = prefix + "v1", ApiKey = "test-key", Model = "mock" }],
+            SourceLang = "auto", TargetLang = "en",
+        };
+        var dir = Path.Combine(Path.GetTempPath(), "hakata-test-" + Guid.NewGuid().ToString("n"));
+        try
+        {
+            var history = new History(dir);
+            var other = new HistoryEntry { Source = "Hallo", Output = "Hello", OriginalOutput = "Hello", From = "de", To = "en" };
+            history.Add(other);
+            using var http = new HttpClient();
+            using var vm = NewTranslateVm(settings, dir, http, history);
+
+            vm.InputText = "こんにちは";
+            await vm.TranslateAsync();
+
+            var created = vm.History.Current;
+            Assert.NotNull(created);
+            Assert.Equal("ja", created!.From);
+            Assert.Equal("en", created.To);
+            Assert.Equal("auto", settings.SourceLang);
+
+            // Switch to another history entry, then back to the auto-detected one
+            vm.History.SelectedEntry = other;
+            Assert.Equal("de", vm.SourceSelected?.Iso);
+            Assert.Equal("German", vm.SourceText);
+
+            vm.History.SelectedEntry = created;
+            Assert.Equal("ja", vm.SourceSelected?.Iso);
+            Assert.Equal("Japanese", vm.SourceText);
+            Assert.Equal("en", vm.TargetSelected?.Iso);
+        }
+        finally
+        {
+            listener.Stop();
+            try { Directory.Delete(dir, recursive: true); } catch { }
+        }
+    }
 }
