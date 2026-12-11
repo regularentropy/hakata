@@ -115,6 +115,9 @@ public sealed partial class SettingsViewModel : Observable
     /// <summary>The presets tab: rename, reorder, import and export of the named option bundles.</summary>
     public PresetsViewModel Presets { get; }
 
+    /// <summary>The glossary tab: structured terminology rules per profile and language pair.</summary>
+    public GlossaryViewModel Glossary { get; }
+
     /// <summary>The about tab: the build, its links and the update check.</summary>
     public AboutViewModel About { get; }
 
@@ -162,6 +165,7 @@ public sealed partial class SettingsViewModel : Observable
         Slots = new SlotsViewModel(this, settings);
         Profiles = new ProfilesViewModel(refresh: false);
         Presets = new PresetsViewModel(settingsService, null, m => Say(m), manageOnly: true);
+        Glossary = new GlossaryViewModel(settingsService, m => Say(m));
         var metadata = new AppMetadata();
         About = new AboutViewModel(metadata, new UpdateService(metadata, http), settings);
         IsFirstRun = !settings.HasProvider;

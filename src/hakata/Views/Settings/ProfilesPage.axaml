@@ -37,13 +37,19 @@
         </Border>
 
         <!-- Workspaces list card -->
-        <Border Classes="card page">
+        <Border Classes="card page" Padding="12,6">
           <ListBox x:Name="ProfileList" ItemsSource="{Binding Rows}" SelectedItem="{Binding Selected, Mode=TwoWay}"
-                   MaxHeight="260" MinHeight="80" DoubleTapped="OnProfileDoubleTapped"
+                   MaxHeight="260" DoubleTapped="OnProfileDoubleTapped"
                    AutomationProperties.Name="Profiles">
+            <ListBox.Styles>
+              <Style Selector="ListBoxItem">
+                <Setter Property="Padding" Value="8,4"/>
+                <Setter Property="MinHeight" Value="0"/>
+              </Style>
+            </ListBox.Styles>
             <ListBox.ItemTemplate>
               <DataTemplate x:DataType="vm:ProfilesViewModel+ProfileRow">
-                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10" Margin="0,2">
+                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
                   <ToolTip.Tip>
                     <TextBlock Text="{Binding Dir}" TextWrapping="NoWrap"/>
                   </ToolTip.Tip>

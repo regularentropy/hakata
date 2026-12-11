@@ -208,6 +208,27 @@ public sealed partial class TranslateViewModel : Observable, IDisposable
         OnPropertyChanged(nameof(ModelName));
     }
 
+    public int ActiveGlossaryCount
+    {
+        get
+        {
+            var from = ResolveSource(settings.SourceLang);
+            var to = ResolveTarget(settings.TargetLang);
+            return settings.Options.Glossary.Count(g => g.Matches(from, to));
+        }
+    }
+
+    public bool HasActiveGlossary => ActiveGlossaryCount > 0;
+
+    public string ActiveGlossaryLabel => ActiveGlossaryCount == 1 ? "Glossary · 1" : $"Glossary · {ActiveGlossaryCount}";
+
+    public void RefreshGlossary()
+    {
+        OnPropertyChanged(nameof(ActiveGlossaryCount));
+        OnPropertyChanged(nameof(HasActiveGlossary));
+        OnPropertyChanged(nameof(ActiveGlossaryLabel));
+    }
+
     /// <summary>Rebuilds the model menu for the current tier (see <see cref="ModelMenu"/>).</summary>
     public Task LoadModelMenuAsync() => ModelMenu.LoadModelMenuAsync();
 
@@ -322,6 +343,7 @@ public sealed partial class TranslateViewModel : Observable, IDisposable
     {
         LanguageHint = "";
         SwapCommand.NotifyCanExecuteChanged();
+        RefreshGlossary();
     }
 
     /// <summary>Explains a typed language that matched nothing, instead of silently falling back.</summary>

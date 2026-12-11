@@ -279,6 +279,19 @@ public sealed class SettingsService
         }
         // a preset deleted since the last save leaves a dangling id here: clear it
         settings.Options.Preset = settings.Options.ActivePreset?.Id ?? "";
+        // glossary entries without a source term (or TranslateAs without a target) are dropped here
+        settings.Options.Glossary.RemoveAll(g =>
+            g is null || string.IsNullOrWhiteSpace(g.Source) ||
+            (g.Kind == GlossaryRuleKind.TranslateAs && string.IsNullOrWhiteSpace(g.Target)));
+        foreach (var entry in settings.Options.Glossary)
+        {
+            if (string.IsNullOrEmpty(entry.Id)) entry.Id = Guid.NewGuid().ToString("n");
+            if (!Enum.IsDefined(entry.Kind)) entry.Kind = GlossaryRuleKind.TranslateAs;
+            entry.Source = entry.Source.Trim();
+            entry.Target = entry.Kind == GlossaryRuleKind.DoNotTranslate ? "" : entry.Target.Trim();
+            entry.From = NormalizeGlossaryLang(entry.From);
+            entry.To = NormalizeGlossaryLang(entry.To);
+        }
         // null strings in hand-edited json must not NRE consumers
         settings.BasicModel ??= "";
         settings.StandardModel ??= "";
@@ -314,6 +327,12 @@ public sealed class SettingsService
         if (!double.IsFinite(settings.WindowWidth) || settings.WindowWidth <= 0) settings.WindowWidth = 1040;
         if (!double.IsFinite(settings.WindowHeight) || settings.WindowHeight <= 0) settings.WindowHeight = 700;
         settings.SettingsTab = Math.Clamp(settings.SettingsTab, 0, AppSettings.SettingsTabCount - 1);
+    }
+
+    static string NormalizeGlossaryLang(string? iso)
+    {
+        var trimmed = iso?.Trim() ?? "";
+        return trimmed is "auto" or "*" ? "" : trimmed;
     }
 
     static double SanitizePrice(double value) =>

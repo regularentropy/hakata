@@ -1,0 +1,132 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:c="using:Hakata.Controls"
+             xmlns:m="using:Hakata.Models"
+             xmlns:vm="using:Hakata.ViewModels"
+             x:Class="Hakata.Views.Settings.GlossaryPage"
+             x:DataType="vm:GlossaryViewModel"
+             x:CompileBindings="True">
+  <Grid RowDefinitions="Auto,*">
+    <c:SettingsPageHeader Grid.Row="0"
+                          Title="Glossary"
+                          Subtitle="Terminology rules applied to translations in this profile. Changes apply immediately."
+                          HelpExplanation="Define fixed translations or terms that must never be translated. Rules can apply to any language pair or be scoped to a specific source and target language.">
+      <StackPanel Orientation="Horizontal" Spacing="6">
+        <c:IconButton Classes="settings" Icon="Import" Label="Import…" Click="OnGlossaryImport"
+                      ToolTip.Tip="Merge glossary rules from a JSON file"
+                      AutomationProperties.Name="Import glossary"/>
+        <c:IconButton Classes="settings" Icon="Export" Label="Export…" Click="OnGlossaryExport"
+                      ToolTip.Tip="Save every glossary rule to a JSON file"
+                      AutomationProperties.Name="Export glossary"/>
+      </StackPanel>
+    </c:SettingsPageHeader>
+
+    <ScrollViewer Grid.Row="1" Classes="page">
+      <StackPanel>
+        <Border Classes="card page" Padding="12,6">
+          <StackPanel Spacing="0">
+            <TextBlock Text="No glossary rules yet." Classes="hint" Margin="4,4"
+                       IsVisible="{Binding !Items.Count}"/>
+            <ListBox x:Name="GlossaryList" ItemsSource="{Binding Items}" SelectedItem="{Binding SelectedEntry, Mode=TwoWay}"
+                     MaxHeight="220" IsVisible="{Binding !!Items.Count}"
+                     AutomationProperties.Name="Glossary rules">
+              <ListBox.Styles>
+                <Style Selector="ListBoxItem">
+                  <Setter Property="Padding" Value="8,3"/>
+                  <Setter Property="MinHeight" Value="0"/>
+                </Style>
+                <Style Selector="CheckBox">
+                  <Setter Property="MinHeight" Value="0"/>
+                  <Setter Property="Padding" Value="0"/>
+                </Style>
+              </ListBox.Styles>
+            <ListBox.ItemTemplate>
+              <DataTemplate x:DataType="m:GlossaryEntry">
+                <Grid ColumnDefinitions="Auto,*,Auto,*,Auto,Auto" ColumnSpacing="10">
+                  <CheckBox Grid.Column="0" IsChecked="{Binding Enabled, Mode=TwoWay}"
+                            VerticalAlignment="Center"
+                            ToolTip.Tip="Enable or disable this rule"
+                            AutomationProperties.Name="Enable rule"/>
+                  <TextBlock Grid.Column="1" Text="{Binding Source}" Classes="title"
+                             VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                  <TextBlock Grid.Column="2" Text="→" Classes="hint" VerticalAlignment="Center"/>
+                  <TextBlock Grid.Column="3" Text="{Binding RuleSummary}"
+                             VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                  <Border Grid.Column="4" Classes="pill" Background="{DynamicResource ChipBg}" VerticalAlignment="Center"
+                          IsVisible="{Binding CaseSensitive}" ToolTip.Tip="Case-sensitive">
+                    <TextBlock Classes="chip" Text="Aa" Foreground="{DynamicResource TextMuted}"/>
+                  </Border>
+                  <Border Grid.Column="5" Classes="pill" Background="{DynamicResource ChipBg}" VerticalAlignment="Center">
+                    <TextBlock Classes="chip" Text="{Binding PairLabel}" Foreground="{DynamicResource TextMuted}"/>
+                  </Border>
+                </Grid>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+            </ListBox>
+          </StackPanel>
+        </Border>
+
+        <c:SettingsSection Header="Add or edit rule"
+                           Description="Select a row above to edit or reorder it, or fill in the fields below to add a new rule.">
+          <StackPanel Spacing="10">
+            <Grid ColumnDefinitions="*,Auto,*" ColumnSpacing="8">
+              <TextBox x:Name="SourceTermBox" Text="{Binding DraftSource, Mode=TwoWay}"
+                       PlaceholderText="Source term (e.g. API key)"
+                       AutomationProperties.Name="Source term"/>
+              <ComboBox Grid.Column="1" x:Name="KindBox" Width="150"
+                        ItemsSource="{x:Static vm:GlossaryViewModel.RuleKinds}"
+                        SelectedIndex="{Binding DraftKindIndex, Mode=TwoWay}"
+                        AutomationProperties.Name="Rule kind"/>
+              <TextBox Grid.Column="2" x:Name="TargetTermBox" Text="{Binding DraftTarget, Mode=TwoWay}"
+                       IsEnabled="{Binding IsTranslateAs}"
+                       PlaceholderText="Fixed translation (e.g. ключ API)"
+                       AutomationProperties.Name="Fixed translation"/>
+            </Grid>
+
+            <Grid ColumnDefinitions="Auto,*,Auto,*,Auto" ColumnSpacing="8">
+              <TextBlock Grid.Column="0" Text="From" Classes="field" VerticalAlignment="Center"/>
+              <ComboBox Grid.Column="1" x:Name="FromLangBox" HorizontalAlignment="Stretch"
+                        ItemsSource="{x:Static vm:GlossaryViewModel.LanguageChoices}"
+                        SelectedItem="{Binding DraftFrom, Mode=TwoWay}"
+                        AutomationProperties.Name="Rule source language"/>
+              <TextBlock Grid.Column="2" Text="To" Classes="field" VerticalAlignment="Center" Margin="6,0,0,0"/>
+              <ComboBox Grid.Column="3" x:Name="ToLangBox" HorizontalAlignment="Stretch"
+                        ItemsSource="{x:Static vm:GlossaryViewModel.LanguageChoices}"
+                        SelectedItem="{Binding DraftTo, Mode=TwoWay}"
+                        AutomationProperties.Name="Rule target language"/>
+              <CheckBox Grid.Column="4" x:Name="CaseSensitiveBox" Content="Case-sensitive"
+                        IsChecked="{Binding DraftCaseSensitive, Mode=TwoWay}"
+                        VerticalAlignment="Center" Margin="6,0,0,0"
+                        ToolTip.Tip="When checked, the term must match exact letter casing"
+                        AutomationProperties.Name="Case-sensitive"/>
+            </Grid>
+
+            <WrapPanel ItemSpacing="8" LineSpacing="6">
+              <c:IconButton Classes="settings" Icon="Plus" Label="Add rule"
+                            Command="{Binding AddEntryCommand}"
+                            ToolTip.Tip="Add a new glossary rule"
+                            AutomationProperties.Name="Add glossary rule"/>
+              <c:IconButton Classes="settings" Icon="ContentSaveOutline" Label="Update"
+                            Command="{Binding UpdateEntryCommand}"
+                            ToolTip.Tip="Save edits to the selected rule"
+                            AutomationProperties.Name="Update selected glossary rule"/>
+              <c:IconButton Classes="settings" Icon="ArrowUp" Label="Move up"
+                            Command="{Binding MoveUpCommand}"
+                            ToolTip.Tip="Move the selected rule one row up"
+                            AutomationProperties.Name="Move glossary rule up"/>
+              <c:IconButton Classes="settings" Icon="ArrowDown" Label="Move down"
+                            Command="{Binding MoveDownCommand}"
+                            ToolTip.Tip="Move the selected rule one row down"
+                            AutomationProperties.Name="Move glossary rule down"/>
+              <c:IconButton Classes="settings" Icon="Delete" Label="{Binding DeleteText}"
+                            Command="{Binding DeleteEntryCommand}"
+                            Classes.armed="{Binding DeleteArmed}"
+                            ToolTip.Tip="{Binding DeleteTip}"
+                            AutomationProperties.Name="Delete glossary rule"/>
+            </WrapPanel>
+          </StackPanel>
+        </c:SettingsSection>
+      </StackPanel>
+    </ScrollViewer>
+  </Grid>
+</UserControl>

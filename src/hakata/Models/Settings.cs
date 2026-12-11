@@ -124,7 +124,7 @@ public sealed class AppSettings
     public const double MinSidebarWidth = 150; // the splitter and the settings input clamp to these
     public const double MaxSidebarWidth = 420;
     public double SidebarWidth { get; set; } = DefaultSidebarWidth; // dragged width of the history sidebar
-    public const int SettingsTabCount = 7; // the TabItems of SettingsWindow.axaml
+    public const int SettingsTabCount = 8; // the TabItems of SettingsWindow.axaml
     public int SettingsTab { get; set; } // the tab the settings dialog opens on, remembered across runs
     public QualityTier Tier { get; set; } = QualityTier.Standard;
 

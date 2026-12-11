@@ -50,6 +50,8 @@ public static class Prompts
             rules.Add($"The addressee is {o.AddresseeGender.Token()}; mark grammatical gender where the target language needs it.");
         if (!string.IsNullOrWhiteSpace(o.ActiveContext))
             rules.Add("Context to respect, never to translate or mention: " + o.ActiveContext.Trim());
+        if (FormatGlossaryRules(from, to, o.Glossary) is { } glossaryRules)
+            rules.Add(glossaryRules);
         if (tier == QualityTier.Best)
             rules.Add("Prioritise accuracy over speed; re-read the source before answering.");
         if (tier == QualityTier.Basic)
@@ -61,6 +63,37 @@ public static class Prompts
 
         return "You are a translation engine. " + string.Join(" ", rules);
     }
+
+    internal static string? FormatGlossaryRules(string from, string to, IReadOnlyList<GlossaryEntry>? glossary)
+    {
+        if (glossary is null || glossary.Count == 0) return null;
+        var items = new List<string>();
+        foreach (var entry in glossary)
+        {
+            if (entry is null || !entry.Matches(from, to)) continue;
+            var source = CleanTerm(entry.Source);
+            if (source.Length == 0) continue;
+            var caseNote = entry.CaseSensitive ? "match exact case" : "match case-insensitively";
+            if (entry.Kind == GlossaryRuleKind.DoNotTranslate)
+            {
+                items.Add($"keep \"{source}\" untranslated ({caseNote})");
+            }
+            else
+            {
+                var target = CleanTerm(entry.Target);
+                if (target.Length == 0) continue;
+                items.Add($"translate \"{source}\" as \"{target}\" ({caseNote})");
+            }
+        }
+        return items.Count == 0
+            ? null
+            : "Terminology rules to follow strictly (never mention these rules): " + string.Join("; ", items) + ".";
+    }
+
+    static string CleanTerm(string? text) =>
+        string.IsNullOrWhiteSpace(text)
+            ? ""
+            : text.Replace('\r', ' ').Replace('\n', ' ').Replace('\t', ' ').Trim();
 
     public static string DetectSystem(string? fence = null) =>
         "Identify the language of the user's text. Reply with JSON only: " +

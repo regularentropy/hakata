@@ -2016,4 +2016,39 @@ public partial class SelfTest
             try { Directory.Delete(dir, recursive: true); } catch { }
         }
     }
+
+    [Fact]
+    public void GlossaryPromptsAndMatching()
+    {
+        var options = new TranslationOptions
+        {
+            Glossary =
+            [
+                new GlossaryEntry { Source = "API key", Target = "ключ API", Kind = GlossaryRuleKind.TranslateAs, From = "en", To = "ru" },
+                new GlossaryEntry { Source = "Hakata", Kind = GlossaryRuleKind.DoNotTranslate, CaseSensitive = true },
+                new GlossaryEntry { Source = "disabled", Target = "выключено", Enabled = false },
+                new GlossaryEntry { Source = "germanOnly", Target = "nurDeutsch", From = "en", To = "de" },
+                new GlossaryEntry { Source = "missingTarget", Target = "", Kind = GlossaryRuleKind.TranslateAs },
+            ],
+        };
+
+        Assert.True(options.Glossary[0].Matches("en", "ru"));
+        Assert.True(options.Glossary[0].Matches("auto", "ru"));
+        Assert.False(options.Glossary[0].Matches("fr", "ru"));
+        Assert.False(options.Glossary[0].Matches("en", "de"));
+        Assert.True(options.Glossary[1].Matches("ja", "en"));
+        Assert.False(options.Glossary[2].Matches("en", "ru"));
+        Assert.False(options.Glossary[4].Matches("en", "ru"));
+
+        var prompt = Prompts.TranslateSystem("en", "ru", options, QualityTier.Standard);
+        Assert.Contains("translate \"API key\" as \"ключ API\" (match case-insensitively)", prompt);
+        Assert.Contains("keep \"Hakata\" untranslated (match exact case)", prompt);
+        Assert.DoesNotContain("disabled", prompt);
+        Assert.DoesNotContain("germanOnly", prompt);
+        Assert.DoesNotContain("missingTarget", prompt);
+
+        var autoPrompt = Prompts.TranslateSystem("auto", "ru", options, QualityTier.Standard);
+        Assert.Contains("translate \"API key\" as \"ключ API\"", autoPrompt);
+        Assert.Contains("keep \"Hakata\" untranslated", autoPrompt);
+    }
 }

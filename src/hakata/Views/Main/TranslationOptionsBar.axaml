@@ -80,6 +80,15 @@
           </StackPanel>
         </ToggleButton>
 
+        <Border x:Name="GlossaryChip" Classes="pill" Background="{DynamicResource ChipBg}"
+                IsVisible="{Binding HasActiveGlossary}" VerticalAlignment="Center"
+                ToolTip.Tip="Active glossary rules for the current language pair (manage in Settings → Glossary)">
+          <StackPanel Orientation="Horizontal" Spacing="4">
+            <mi:MaterialIcon Kind="BookAlphabet" IconSize="12" Foreground="{DynamicResource TextMuted}"/>
+            <TextBlock Classes="chip" Text="{Binding ActiveGlossaryLabel}" Foreground="{DynamicResource TextMain}"/>
+          </StackPanel>
+        </Border>
+
         <StackPanel IsVisible="{Binding !Chrome.OptionsVisible}" VerticalAlignment="Center">
           <Border x:Name="PresetChip" Classes="pill" Background="{DynamicResource ChipBg}"
                   IsVisible="{Binding Presets.HasPreset}" VerticalAlignment="Center"

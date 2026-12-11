@@ -2398,6 +2398,85 @@ public partial class SelfTest
         usageVm.Dispose();
     }
 
+    [Fact]
+    public void GlossaryCrudAndPersistence()
+    {
+        var settings = new AppSettings { PersistenceDisabled = true };
+        var svc = new SettingsService(settings);
+        var vm = new GlossaryViewModel(svc);
+
+        vm.DraftSource = "  API key  ";
+        vm.DraftKindIndex = 0;
+        vm.DraftTarget = "  ключ API  ";
+        vm.DraftFrom = GlossaryViewModel.LanguageChoices.First(l => l.Iso == "en");
+        vm.DraftTo = GlossaryViewModel.LanguageChoices.First(l => l.Iso == "ru");
+        Assert.True(vm.AddEntryCommand.CanExecute(null));
+        vm.AddEntryCommand.Execute(null);
+
+        Assert.Single(vm.Items);
+        Assert.Single(settings.Options.Glossary);
+        Assert.Equal("API key", vm.Items[0].Source);
+        Assert.Equal("ключ API", vm.Items[0].Target);
+        Assert.Equal("en", vm.Items[0].From);
+        Assert.Equal("ru", vm.Items[0].To);
+
+        vm.DraftSource = "Hakata";
+        vm.DraftKindIndex = 1; // Do not translate
+        vm.DraftFrom = GlossaryViewModel.LanguageChoices[0];
+        vm.DraftTo = GlossaryViewModel.LanguageChoices[0];
+        vm.DraftCaseSensitive = true;
+        vm.AddEntryCommand.Execute(null);
+
+        Assert.Equal(2, vm.Items.Count);
+        Assert.Equal(GlossaryRuleKind.DoNotTranslate, vm.Items[1].Kind);
+        Assert.Equal("", vm.Items[1].Target);
+        Assert.True(vm.Items[1].CaseSensitive);
+        Assert.False(vm.DraftCaseSensitive);
+
+        // Move up
+        vm.SelectedEntry = vm.Items[1];
+        Assert.True(vm.MoveUpCommand.CanExecute(null));
+        vm.MoveUpCommand.Execute(null);
+        Assert.Equal("Hakata", vm.Items[0].Source);
+
+        // Update selected
+        vm.DraftSource = "Hakata App";
+        vm.UpdateEntryCommand.Execute(null);
+        Assert.Equal("Hakata App", vm.Items[0].Source);
+
+        // Export / MergeJson
+        var json = vm.ToJson();
+        var mergedSame = vm.MergeJson(json);
+        Assert.Equal(0, mergedSame);
+
+        var extraJson = """
+            [
+              {"Source":"token","Target":"токен","Kind":"translateAs","From":"auto","To":"ru","Enabled":true},
+              {"Source":"","Target":"bad"},
+              {"Source":"bad2","Target":"","Kind":"translateAs"}
+            ]
+            """;
+        var mergedNew = vm.MergeJson(extraJson);
+        Assert.Equal(1, mergedNew);
+        Assert.Equal(3, vm.Items.Count);
+        Assert.Equal("", vm.Items[2].From); // "auto" normalized to ""
+
+        // Armed delete
+        vm.SelectedEntry = vm.Items[0];
+        vm.DeleteEntryCommand.Execute(null);
+        Assert.True(vm.DeleteArmed);
+        Assert.Equal(3, vm.Items.Count);
+        vm.DeleteEntryCommand.Execute(null);
+        Assert.False(vm.DeleteArmed);
+        Assert.Equal(2, vm.Items.Count);
+
+        // Normalize drops invalid entries
+        settings.Options.Glossary.Add(new GlossaryEntry { Source = "  ", Target = "x" });
+        settings.Options.Glossary.Add(new GlossaryEntry { Source = "x", Target = "  ", Kind = GlossaryRuleKind.TranslateAs });
+        SettingsService.Normalize(settings);
+        Assert.Equal(2, settings.Options.Glossary.Count);
+    }
+
     sealed class StubUpdates(UpdateResponse? result) : IUpdateService
     {
         public Task<UpdateResponse?> CheckForUpdates() => Task.FromResult(result);

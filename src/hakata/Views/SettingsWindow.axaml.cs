@@ -51,9 +51,11 @@ public partial class SettingsWindow : Window
 
         // wire child pages to their respective view models and window context
         PresetsPageView.Initialize(viewModel, this);
+        GlossaryPageView.Initialize(viewModel, this);
         ProfilesPageView.Initialize(history, settingsService ?? viewModel.Service, this);
         ProfilesPageView.DataContext = viewModel.Profiles;
         PresetsPageView.DataContext = viewModel.Presets;
+        GlossaryPageView.DataContext = viewModel.Glossary;
         AboutPageView.DataContext = viewModel.About;
 
         // a release found on the About page opens the update window, owned by this dialog

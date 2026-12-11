@@ -228,6 +228,7 @@ public partial class MainWindow : Window, TranslateViewModel.IKeyboardHost
             ViewModel.Chrome.SidebarWidth = settingsService.Settings.SidebarWidth;
             ViewModel.RefreshProviderLabel();
             ViewModel.Presets.Reload();
+            ViewModel.RefreshGlossary();
         }
         finally
         {

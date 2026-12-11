@@ -27,6 +27,8 @@ public enum Style { Natural, Literal, Creative }
 
 public enum Gender { Unknown, Male, Female }
 
+public enum GlossaryRuleKind { TranslateAs, DoNotTranslate }
+
 /// <summary>Persisted spelling of an enum: the lowercase token settings.json carries.</summary>
 public static class EnumToken
 {
@@ -60,7 +62,7 @@ public sealed class TranslationPreset : INotifyPropertyChanged
 
     public override string ToString() => Name;
 
-    void Set<T>(ref T field, T value, [CallerMemberName] string? propertyName = null) =>
+    bool Set<T>(ref T field, T value, [CallerMemberName] string? propertyName = null) =>
         ModelNotify.Set(this, PropertyChanged, ref field, value, propertyName);
 }
 
@@ -78,10 +80,91 @@ internal static class ModelNotify
     }
 }
 
+/// <summary>A terminology rule: either translate a term as a fixed target or keep it untranslated,
+/// optionally scoped to a source/target language pair. Stored per-profile inside <see cref="TranslationOptions.Glossary"/>.</summary>
+public sealed class GlossaryEntry : INotifyPropertyChanged
+{
+    public event PropertyChangedEventHandler? PropertyChanged;
+
+    string id = Guid.NewGuid().ToString("n");
+    string source = "";
+    string target = "";
+    GlossaryRuleKind kind = GlossaryRuleKind.TranslateAs;
+    string from = "";
+    string to = "";
+    bool enabled = true;
+    bool caseSensitive;
+
+    public string Id { get => id; set => Set(ref id, value ?? ""); }
+    public string Source { get => source; set => Set(ref source, value ?? ""); }
+    public string Target { get => target; set { if (Set(ref target, value ?? "")) Notify(nameof(RuleSummary)); } }
+
+    public GlossaryRuleKind Kind
+    {
+        get => kind;
+        set
+        {
+            if (Set(ref kind, value))
+                Notify(nameof(IsTranslateAs), nameof(RuleSummary));
+        }
+    }
+
+    /// <summary>ISO-639 source language code, or empty for any source language.</summary>
+    public string From
+    {
+        get => from;
+        set { if (Set(ref from, value ?? "")) Notify(nameof(PairLabel)); }
+    }
+
+    /// <summary>ISO-639 target language code, or empty for any target language.</summary>
+    public string To
+    {
+        get => to;
+        set { if (Set(ref to, value ?? "")) Notify(nameof(PairLabel)); }
+    }
+
+    public bool Enabled { get => enabled; set => Set(ref enabled, value); }
+    public bool CaseSensitive { get => caseSensitive; set => Set(ref caseSensitive, value); }
+
+    [JsonIgnore]
+    public bool IsTranslateAs => kind == GlossaryRuleKind.TranslateAs;
+
+    [JsonIgnore]
+    public string RuleSummary => kind == GlossaryRuleKind.DoNotTranslate ? "Do not translate" : target;
+
+    [JsonIgnore]
+    public string PairLabel =>
+        $"{(string.IsNullOrWhiteSpace(from) ? "Any" : Languages.NameOf(from))} \u2192 {(string.IsNullOrWhiteSpace(to) ? "Any" : Languages.NameOf(to))}";
+
+    /// <summary>True when this rule is enabled, valid, and applies to the given source/target language pair.</summary>
+    public bool Matches(string sourceLang, string targetLang)
+    {
+        if (!enabled || string.IsNullOrWhiteSpace(source)) return false;
+        if (kind == GlossaryRuleKind.TranslateAs && string.IsNullOrWhiteSpace(target)) return false;
+        var ruleFrom = from.Trim();
+        var ruleTo = to.Trim();
+        if (ruleTo.Length > 0 && !string.Equals(ruleTo, targetLang, StringComparison.OrdinalIgnoreCase))
+            return false;
+        if (ruleFrom.Length > 0 && !string.Equals(sourceLang, "auto", StringComparison.OrdinalIgnoreCase) &&
+            !string.Equals(ruleFrom, sourceLang, StringComparison.OrdinalIgnoreCase))
+            return false;
+        return true;
+    }
+
+    bool Set<T>(ref T field, T value, [CallerMemberName] string? propertyName = null) =>
+        ModelNotify.Set(this, PropertyChanged, ref field, value, propertyName);
+
+    void Notify(params string[] names)
+    {
+        foreach (var name in names) PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
+    }
+}
+
 /// <summary>Per-request translation options.</summary>
 public sealed class TranslationOptions
 {
     List<TranslationPreset> presets = [];
+    List<GlossaryEntry> glossary = [];
 
     public Formality Formality { get; set; } = Formality.Default;
     public Complexity Complexity { get; set; } = Complexity.Standard;
@@ -98,6 +181,7 @@ public sealed class TranslationOptions
     /// <summary>Id of the selected preset; empty means the plain <see cref="Context"/> is used.</summary>
     public string Preset { get; set; } = "";
     public List<TranslationPreset> Presets { get => presets; set => presets = value ?? []; }
+    public List<GlossaryEntry> Glossary { get => glossary; set => glossary = value ?? []; }
 
     /// <summary>The selected preset, matched by id; null when none is selected.</summary>
     [JsonIgnore]
