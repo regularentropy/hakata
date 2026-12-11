@@ -34,7 +34,7 @@ public sealed partial class OpenAiCompatibleProvider
         var url = ProviderUrls.OrOverride(settings.SpeechUrl, ProviderUrls.AudioUrl(route.BaseUrl));
         var model = settings.EffectiveSpeechModel;
 
-        double reported;
+        double? reported;
         string text;
         using (var upload = await ProviderHttp.PostAsync(http, url, WavForm(wav, model), route.ApiKey, ct))
         {
@@ -56,7 +56,7 @@ public sealed partial class OpenAiCompatibleProvider
         // the user typed for providers that publish nothing
         var perMinute = (await ListingAsync(route, model, tts: false, ct))?.PricePerMinute
                         ?? (settings.SpeechPricePerMinute > 0 ? settings.SpeechPricePerMinute : null);
-        onCost?.Invoke(reported > 0 ? reported : Pricing.PerMinutes(Wav.Seconds(wav), perMinute) ?? 0);
+        onCost?.Invoke(reported ?? Pricing.PerMinutes(Wav.Seconds(wav), perMinute) ?? 0);
         return text;
     }
 
@@ -80,7 +80,7 @@ public sealed partial class OpenAiCompatibleProvider
         return ProviderHttp.JsonContent(payload);
     }
 
-    static async Task<(string Text, double ReportedCost)> TranscriptAsync(HttpResponseMessage res, CancellationToken ct)
+    static async Task<(string Text, double? ReportedCost)> TranscriptAsync(HttpResponseMessage res, CancellationToken ct)
     {
         await ProviderHttp.EnsureOk(res, ct);
         var body = await ProviderHttp.ReadTextCappedAsync(res.Content, ProviderHttp.MaxBody, ct);
@@ -91,11 +91,11 @@ public sealed partial class OpenAiCompatibleProvider
             ? field.GetString() : null;
         var text = (transcript ?? body).Trim();
         // some providers bill the call and say so (`usage` carrying `cost` and `seconds`)
-        var cost = root is { ValueKind: JsonValueKind.Object } billed &&
-                   billed.TryGetProperty("usage", out var usage) && usage.ValueKind == JsonValueKind.Object &&
-                   usage.TryGetProperty("cost", out var reported) && reported.TryGetDouble(out var amount)
+        double? cost = root is { ValueKind: JsonValueKind.Object } billed &&
+                       Jsons.TryProp(billed, "usage", out var usage) &&
+                       Jsons.Num(usage, "cost") is { } amount && amount >= 0
             ? amount
-            : 0;
+            : null;
         return (text, cost);
     }
 
@@ -158,7 +158,7 @@ public sealed partial class OpenAiCompatibleProvider
         var mime = res.Content.Headers.ContentType?.MediaType ?? "audio/mpeg";
         var body = await ProviderHttp.ReadBytesCappedAsync(res.Content, MaxSpeechBytes, ct);
         if (mime is not ("application/json" or "text/plain"))
-            return (body, mime, await SynthesisCostAsync(route, text, reported: 0, ct));
+            return (body, mime, await SynthesisCostAsync(route, text, reported: null, ct));
 
         var json = Encoding.UTF8.GetString(body);
         var envelope = await EnvelopeAsync(json, ct) ?? throw new HttpRequestException(ProviderHttp.Describe(json));
@@ -167,25 +167,26 @@ public sealed partial class OpenAiCompatibleProvider
 
     /// <summary>The provider's own price for the render, else its published per-character rate,
     /// else the manual price from settings.</summary>
-    async Task<double> SynthesisCostAsync(ProviderRoute route, string text, double reported, CancellationToken ct)
+    async Task<double> SynthesisCostAsync(ProviderRoute route, string text, double? reported, CancellationToken ct)
     {
+        if (reported is { } amount) return amount;
         var perMChars = (await ListingAsync(route, settings.EffectiveSoundModel, tts: true, ct))?.PricePerMChars
                         ?? (settings.SoundPricePerMChars > 0 ? settings.SoundPricePerMChars : null);
-        return reported > 0 ? reported : Pricing.PerChars(text.Length, perMChars) ?? 0;
+        return Pricing.PerChars(text.Length, perMChars) ?? 0;
     }
 
     /// <summary>The audio inside a JSON speech envelope, or null when the body is not one.</summary>
-    async Task<(byte[] Audio, string MimeType, double ReportedCost)?> EnvelopeAsync(string json, CancellationToken ct)
+    async Task<(byte[] Audio, string MimeType, double? ReportedCost)?> EnvelopeAsync(string json, CancellationToken ct)
     {
         if (Jsons.TryParse(json) is not { ValueKind: JsonValueKind.Object } root) return null;
         var audio = root.TryGetProperty("audio", out var nested) && nested.ValueKind == JsonValueKind.Object ? nested : root;
         var mime = Jsons.Str(audio, "mime_type");
         if (mime.Length == 0) mime = "audio/mpeg";
 
-        var cost = root.TryGetProperty("usage", out var usage) && usage.ValueKind == JsonValueKind.Object &&
-                   usage.TryGetProperty("cost", out var billed) && billed.TryGetDouble(out var amount)
+        double? cost = Jsons.TryProp(root, "usage", out var usage) &&
+                       Jsons.Num(usage, "cost") is { } amount && amount >= 0
             ? amount
-            : 0;
+            : null;
 
         var base64 = Jsons.Str(audio, "b64_json");
         if (base64.Length > 0)

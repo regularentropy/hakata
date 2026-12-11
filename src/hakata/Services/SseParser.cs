@@ -23,10 +23,7 @@ public static class SseParser
             var completion = IntOf(usage, "completion_tokens");
             if (prompt is null && completion is null) return null;
             // some providers bill the stream themselves and say so alongside the counters
-            double? cost = usage.TryGetProperty("cost", out var billed) &&
-                           billed.ValueKind == JsonValueKind.Number &&
-                           billed.TryGetDouble(out var amount) && amount > 0
-                ? amount : null;
+            double? cost = Jsons.Num(usage, "cost") is { } amount && amount >= 0 ? amount : null;
             return new TokenUsage(prompt ?? 0, completion ?? 0, Estimated: false, ReportedCost: cost);
         }
         catch (Exception) { return null; } // a malformed usage line (string/float counters, junk) is not fatal

@@ -206,6 +206,18 @@ public partial class SelfTest
         Assert.True(CatalogApi.PublishedPriceFor(priceCatalog, "free-model") is null, "autoprice: half-published pair ignored");
         Assert.True(CatalogApi.PublishedPriceFor(priceCatalog, "") is null
               && CatalogApi.PublishedPriceFor(priceCatalog, "unknown") is null, "autoprice: empty or unknown id yields nothing");
+
+        var freeSse = SseParser.ParseSseUsage("data: {\"usage\":{\"prompt_tokens\":10,\"completion_tokens\":5,\"cost\":0}}");
+        Assert.True(freeSse is { ReportedCost: 0 }, "sse usage: a reported cost of 0 is preserved as free, not null");
+        var strSse = SseParser.ParseSseUsage("data: {\"usage\":{\"prompt_tokens\":10,\"completion_tokens\":5,\"cost\":\"0.0025\"}}");
+        Assert.True(strSse is { ReportedCost: 0.0025 }, "sse usage: string cost parses cleanly");
+        var nullSse = SseParser.ParseSseUsage("data: {\"usage\":{\"prompt_tokens\":10,\"completion_tokens\":5,\"cost\":null}}");
+        Assert.True(nullSse is { ReportedCost: null }, "sse usage: null cost falls back to null");
+
+        var flatCatalog = CatalogApi.ParseCatalog(
+            "[{\"id\":\"tts-1\",\"pricing\":{\"price_per_m_chars\":\"15.5\",\"price_per_minute\":null}}]");
+        Assert.True(flatCatalog.Count == 1 && flatCatalog[0].PricePerMChars == 15.5 && flatCatalog[0].PricePerMinute is null,
+            "catalog: string and null flat speech prices parse without throwing");
     }
 
     /// <summary>The settings dialog reopens on the tab it was last saved on (UX-IMPROVEMENTS L4);

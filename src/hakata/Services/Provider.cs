@@ -229,9 +229,7 @@ public sealed partial class OpenAiCompatibleProvider(HttpClient http, AppSetting
                 u.TryGetProperty("completion_tokens", out var c) && c.TryGetInt32(out var completion))
             {
                 // the provider's own bill, when it states one beside the counters
-                double? cost = u.TryGetProperty("cost", out var billed) &&
-                               billed.ValueKind == JsonValueKind.Number &&
-                               billed.TryGetDouble(out var amount) && amount > 0 ? amount : null;
+                double? cost = Jsons.Num(u, "cost") is { } amount && amount >= 0 ? amount : null;
                 onUsage(new TokenUsage(prompt, completion, Estimated: false, ReportedCost: cost));
             }
             // the estimate covers the system prompt too: it is sent and billed like the user text

@@ -98,9 +98,7 @@ public static class CatalogApi
 
     /// <summary>A flat billing rate published beside the token prices, e.g. `pricing.price_per_m_chars`.</summary>
     static double? FlatPrice(JsonElement item, string name) =>
-        item.ValueKind == JsonValueKind.Object && item.TryGetProperty("pricing", out var pricing) &&
-        pricing.ValueKind == JsonValueKind.Object && pricing.TryGetProperty(name, out var value) &&
-        value.TryGetDouble(out var amount) && amount > 0
+        Jsons.TryProp(item, "pricing", out var pricing) && Jsons.Num(pricing, name) is { } amount && amount > 0
             ? amount
             : null;
 
@@ -214,18 +212,8 @@ public static class CatalogApi
                 yield return nested;
     }
 
-    static double? PerMillion(JsonElement pricing, string name)
-    {
-        if (!pricing.TryGetProperty(name, out var value)) return null;
-        var perToken = value.ValueKind switch
-        {
-            JsonValueKind.String when double.TryParse(value.GetString(), NumberStyles.Float,
-                CultureInfo.InvariantCulture, out var parsed) => parsed,
-            JsonValueKind.Number when value.TryGetDouble(out var number) => number,
-            _ => double.NaN,
-        };
-        return double.IsNaN(perToken) || perToken <= 0 ? null : perToken * 1_000_000;
-    }
+    static double? PerMillion(JsonElement pricing, string name) =>
+        Jsons.Num(pricing, name) is { } perToken && perToken > 0 ? perToken * 1_000_000 : null;
 
     /// <summary>The speech-to-text entries of the audio catalog; throws HttpRequestException when the provider has none.</summary>
     public static Task<List<ModelListing>> ListAudioModelsAsync(HttpClient http, string baseUrl, string? apiKey, CancellationToken ct,

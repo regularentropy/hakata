@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Text.Json;
 
@@ -51,6 +52,20 @@ public static class Jsons
 
     public static string Str(JsonElement el, string name) =>
         TryProp(el, name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString()! : "";
+
+    /// <summary>Finite numeric property (number or invariant-culture numeric string); null otherwise.</summary>
+    internal static double? Num(JsonElement el, string name)
+    {
+        if (!TryProp(el, name, out var v)) return null;
+        var number = v.ValueKind switch
+        {
+            JsonValueKind.Number when v.TryGetDouble(out var n) => n,
+            JsonValueKind.String when double.TryParse(v.GetString(), NumberStyles.Float,
+                CultureInfo.InvariantCulture, out var s) => s,
+            _ => double.NaN,
+        };
+        return double.IsFinite(number) ? number : null;
+    }
 
     public static string Str(string raw, string name) => TryGet(raw, name) ?? "";
 
