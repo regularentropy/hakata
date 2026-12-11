@@ -304,10 +304,7 @@ public sealed partial class TranslateViewModel : Observable, IDisposable
         OnPropertyChanged(nameof(ExtrasEnabled));
         OnPropertyChanged(nameof(CanSpeak));
         OnPropertyChanged(nameof(StatusDisplay));
-        OnPropertyChanged(nameof(CanRevertOutput));
-        OnPropertyChanged(nameof(VersionDiffVisible));
-        RevertOutputCommand.NotifyCanExecuteChanged();
-        ToggleVersionDiffCommand.NotifyCanExecuteChanged();
+        NotifyRevertState(includeOriginal: false);
     }
 
     partial void OnStatusChanged(string value)
@@ -337,11 +334,7 @@ public sealed partial class TranslateViewModel : Observable, IDisposable
             current.Output = newValue;
             outputDirty = true;
         }
-        OnPropertyChanged(nameof(CanRevertOutput));
-        OnPropertyChanged(nameof(VersionDiffVisible));
-        OnPropertyChanged(nameof(OriginalOutputText));
-        RevertOutputCommand.NotifyCanExecuteChanged();
-        ToggleVersionDiffCommand.NotifyCanExecuteChanged();
+        NotifyRevertState();
     }
 
     partial void OnShowVersionDiffChanged(bool value) => OnPropertyChanged(nameof(VersionDiffVisible));
@@ -356,18 +349,39 @@ public sealed partial class TranslateViewModel : Observable, IDisposable
     void RevertOutput()
     {
         if (IsBusy || History.Current is not { OriginalOutput.Length: > 0 } current) return;
-        SetOutputSystem(current.OriginalOutput);
+        ApplyOutputChange(current, current.OriginalOutput);
+        ShowVersionDiff = false;
+        Status = "Reverted to original translation";
+        NotifyRevertState();
+    }
+
+    void ApplyOutputChange(HistoryEntry? entry, string text)
+    {
+        SetOutputSystem(text);
         outputDirty = false;
         ClearBackTranslationState();
-        ShowVersionDiff = false;
-        History.SaveOutput(current, current.OriginalOutput);
-        Status = "Reverted to original translation";
+        History.SaveOutput(entry, text);
+    }
+
+    void NotifyRevertState(bool includeOriginal = true)
+    {
         OnPropertyChanged(nameof(CanRevertOutput));
         OnPropertyChanged(nameof(VersionDiffVisible));
-        OnPropertyChanged(nameof(OriginalOutputText));
+        if (includeOriginal) OnPropertyChanged(nameof(OriginalOutputText));
         RevertOutputCommand.NotifyCanExecuteChanged();
         ToggleVersionDiffCommand.NotifyCanExecuteChanged();
     }
+
+    void ReportProviderError(string status, Exception ex)
+    {
+        Status = status;
+        StatusDetail = ex.Message;
+        IsError = true;
+        StatusSettingsTab = ProviderErrors.SettingsTabFor(ex);
+    }
+
+    string ProviderErrorMessage(string what, Exception ex) =>
+        ProviderErrors.StatusMessage(ex, what, settings.Route(Chrome.Tier).BaseUrl);
 
     void SetOutputSystem(string value)
     {
@@ -402,10 +416,7 @@ public sealed partial class TranslateViewModel : Observable, IDisposable
         OnPropertyChanged(nameof(ExtrasEnabled));
         OnPropertyChanged(nameof(CanSpeak));
         OnPropertyChanged(nameof(StatusDisplay));
-        OnPropertyChanged(nameof(CanRevertOutput));
-        OnPropertyChanged(nameof(VersionDiffVisible));
-        RevertOutputCommand.NotifyCanExecuteChanged();
-        ToggleVersionDiffCommand.NotifyCanExecuteChanged();
+        NotifyRevertState(includeOriginal: false);
     }
 
     partial void OnIsExtraBusyChanged(bool value) => OnPropertyChanged(nameof(ShowProgress));
@@ -546,11 +557,7 @@ public sealed partial class TranslateViewModel : Observable, IDisposable
             History.Refresh(); // the finished entry lands in the list even if the user moved on
             if (myRun != shown) return; // the panes show another entry now — leave them alone
             History.Current = outcome.Entry;
-            OnPropertyChanged(nameof(CanRevertOutput));
-            OnPropertyChanged(nameof(VersionDiffVisible));
-            OnPropertyChanged(nameof(OriginalOutputText));
-            RevertOutputCommand.NotifyCanExecuteChanged();
-            ToggleVersionDiffCommand.NotifyCanExecuteChanged();
+            NotifyRevertState();
             // A fresh result is what the panes and the star now show, so a row picked before the run no longer keeps the focus.
             History.SelectedEntry = null;
             History.SetSelection([]);
@@ -591,10 +598,7 @@ public sealed partial class TranslateViewModel : Observable, IDisposable
             if (disposed || myRun != run) return; // a superseded run's failure belongs to nobody
             if (myRun != shown) return; // the panes show another entry; its failure is not theirs to show
             // a status line that names the fix; the raw provider detail stays on the tooltip
-            Status = ProviderErrors.StatusMessage(ex, "Translation", settings.Route(Chrome.Tier).BaseUrl);
-            IsError = true;
-            StatusDetail = ex.Message;
-            StatusSettingsTab = ProviderErrors.SettingsTabFor(ex);
+            ReportProviderError(ProviderErrorMessage("Translation", ex), ex);
         }
         finally
         {
@@ -630,6 +634,28 @@ public sealed partial class TranslateViewModel : Observable, IDisposable
     [RelayCommand]
     void Stop() => Cancel();
 
+    async Task RunExtraAsync(HistoryEntry? entry, Func<Task> body, Action onCancel, Action<Exception> onError)
+    {
+        extraBusyCount++;
+        IsExtraBusy = true;
+        try
+        {
+            await body();
+        }
+        catch (OperationCanceledException)
+        {
+            if (!disposed && ReferenceEquals(entry, History.Current)) onCancel();
+        }
+        catch (Exception ex)
+        {
+            if (!disposed && ReferenceEquals(entry, History.Current)) onError(ex);
+        }
+        finally
+        {
+            if (--extraBusyCount == 0) IsExtraBusy = false;
+        }
+    }
+
     [RelayCommand]
     public async Task AlternativesAsync()
     {
@@ -640,9 +666,7 @@ public sealed partial class TranslateViewModel : Observable, IDisposable
         AlternativesFailed = false;
         Alternatives = [];
         AlternativesDescription = $"Asking for {settings.Options.AlternativesCount} alternatives…";
-        extraBusyCount++;
-        IsExtraBusy = true;
-        try
+        await RunExtraAsync(entry, async () =>
         {
             var (description, items) = await BilledAsync(entry, source, output, u => coordinator.AlternativesAsync(source, output, from, to, u));
             if (disposed) return;
@@ -652,25 +676,14 @@ public sealed partial class TranslateViewModel : Observable, IDisposable
             Alternatives = items;
             AlternativesVisible = items.Count > 0;
             Status = items.Count == 0 ? "No alternatives returned" : $"{items.Count} alternatives";
-        }
-        catch (OperationCanceledException)
+        },
+        () => Status = "Alternatives cancelled",
+        ex =>
         {
-            if (!disposed && ReferenceEquals(entry, History.Current)) Status = "Alternatives cancelled";
-        }
-        catch (Exception ex)
-        {
-            if (disposed || !ReferenceEquals(entry, History.Current)) return;
             AlternativesFailed = true;
-            AlternativesDescription = ProviderErrors.StatusMessage(ex, "Alternatives", settings.Route(Chrome.Tier).BaseUrl);
-            Status = "Alternatives failed";
-            StatusDetail = ex.Message;
-            IsError = true;
-            StatusSettingsTab = ProviderErrors.SettingsTabFor(ex);
-        }
-        finally
-        {
-            if (--extraBusyCount == 0) IsExtraBusy = false;
-        }
+            AlternativesDescription = ProviderErrorMessage("Alternatives", ex);
+            ReportProviderError("Alternatives failed", ex);
+        });
     }
 
     [RelayCommand]
@@ -684,9 +697,7 @@ public sealed partial class TranslateViewModel : Observable, IDisposable
         Insights = [];
         InsightsDescription = "Asking for word insights…";
         Status = "Reading the nuance…";
-        extraBusyCount++;
-        IsExtraBusy = true;
-        try
+        await RunExtraAsync(entry, async () =>
         {
             var insights = await BilledAsync(entry, source, output, u => coordinator.InsightsAsync(source, output, from, to, u));
             if (disposed) return;
@@ -696,30 +707,19 @@ public sealed partial class TranslateViewModel : Observable, IDisposable
             Insights = insights;
             InsightsVisible = insights.Count > 0;
             Status = insights.Count == 0 ? "No insights returned" : $"{insights.Count} words with variants";
-        }
-        catch (OperationCanceledException)
+        },
+        () =>
         {
-            if (!disposed && ReferenceEquals(entry, History.Current))
-            {
-                InsightsDescription = "";
-                InsightsVisible = false;
-                Status = "Word insights cancelled";
-            }
-        }
-        catch (Exception ex)
+            InsightsDescription = "";
+            InsightsVisible = false;
+            Status = "Word insights cancelled";
+        },
+        ex =>
         {
-            if (disposed || !ReferenceEquals(entry, History.Current)) return;
             InsightsFailed = true;
-            InsightsDescription = ProviderErrors.StatusMessage(ex, "Word insights", settings.Route(Chrome.Tier).BaseUrl);
-            Status = "Word insights failed";
-            StatusDetail = ex.Message;
-            IsError = true;
-            StatusSettingsTab = ProviderErrors.SettingsTabFor(ex);
-        }
-        finally
-        {
-            if (--extraBusyCount == 0) IsExtraBusy = false;
-        }
+            InsightsDescription = ProviderErrorMessage("Word insights", ex);
+            ReportProviderError("Word insights failed", ex);
+        });
     }
 
     [RelayCommand]
@@ -733,9 +733,7 @@ public sealed partial class TranslateViewModel : Observable, IDisposable
         BackTranslationText = "";
         BackTranslationDescription = "Back-translating…";
         Status = "Back-translating…";
-        extraBusyCount++;
-        IsExtraBusy = true;
-        try
+        await RunExtraAsync(entry, async () =>
         {
             var result = await BilledAsync(entry, source, output,
                 u => coordinator.BackTranslateAsync(source, output, effectiveFrom, to, u));
@@ -746,30 +744,19 @@ public sealed partial class TranslateViewModel : Observable, IDisposable
             BackTranslationText = trimmed;
             BackTranslationVisible = trimmed.Length > 0;
             Status = trimmed.Length > 0 ? "Back-translation ready" : "No back-translation returned";
-        }
-        catch (OperationCanceledException)
+        },
+        () =>
         {
-            if (!disposed && ReferenceEquals(entry, History.Current))
-            {
-                BackTranslationDescription = "";
-                BackTranslationVisible = false;
-                Status = "Back-translation cancelled";
-            }
-        }
-        catch (Exception ex)
+            BackTranslationDescription = "";
+            BackTranslationVisible = false;
+            Status = "Back-translation cancelled";
+        },
+        ex =>
         {
-            if (disposed || !ReferenceEquals(entry, History.Current)) return;
             BackTranslationFailed = true;
-            BackTranslationDescription = ProviderErrors.StatusMessage(ex, "Back-translation", settings.Route(Chrome.Tier).BaseUrl);
-            Status = "Back-translation failed";
-            StatusDetail = ex.Message;
-            IsError = true;
-            StatusSettingsTab = ProviderErrors.SettingsTabFor(ex);
-        }
-        finally
-        {
-            if (--extraBusyCount == 0) IsExtraBusy = false;
-        }
+            BackTranslationDescription = ProviderErrorMessage("Back-translation", ex);
+            ReportProviderError("Back-translation failed", ex);
+        });
     }
 
     public async Task RunExtrasAsync()
@@ -792,10 +779,7 @@ public sealed partial class TranslateViewModel : Observable, IDisposable
     public bool ApplyAlternative(string text)
     {
         if (IsBusy || string.IsNullOrEmpty(text)) return false;
-        SetOutputSystem(text);
-        outputDirty = false;
-        ClearBackTranslationState();
-        History.SaveOutput(History.Current, text);
+        ApplyOutputChange(History.Current, text);
         Status = "Applied alternative";
         return true;
     }
@@ -831,10 +815,7 @@ public sealed partial class TranslateViewModel : Observable, IDisposable
             return -1;
         }
 
-        SetOutputSystem(updated);
-        outputDirty = false;
-        ClearBackTranslationState();
-        History.SaveOutput(History.Current, updated);
+        ApplyOutputChange(History.Current, updated);
         Status = statusMessage;
         return newCaret;
     }
@@ -852,43 +833,27 @@ public sealed partial class TranslateViewModel : Observable, IDisposable
         var existing = OutputText;
         var from = ResolveSource("auto");
         var to = ResolveTarget(settings.TargetLang);
-        extraBusyCount++;
-        IsExtraBusy = true;
+        var applied = false;
         Status = "Applying variant…";
-        try
+        await RunExtraAsync(entry, async () =>
         {
             var updated = await BilledAsync(entry, source, existing,
                 u => coordinator.ApplyInsightAsync(source, existing, insight?.Word ?? "", insight?.Current ?? "", text, from, to, u));
-            if (disposed) return false;
-            if (entry is not null && !ReferenceEquals(entry, History.Current)) return false;
+            if (disposed) return;
+            if (entry is not null && !ReferenceEquals(entry, History.Current)) return;
             if (string.IsNullOrWhiteSpace(updated))
-                return ApplyInsightVariant(insight, text, 0, 0) >= 0;
+            {
+                applied = ApplyInsightVariant(insight, text, 0, 0) >= 0;
+                return;
+            }
 
-            SetOutputSystem(updated.Trim());
-            outputDirty = false;
-            ClearBackTranslationState();
-            History.SaveOutput(entry, OutputText);
+            ApplyOutputChange(entry, updated.Trim());
             Status = "Applied variant";
-            return true;
-        }
-        catch (OperationCanceledException)
-        {
-            if (!disposed && ReferenceEquals(entry, History.Current)) Status = "Variant apply cancelled";
-            return false;
-        }
-        catch (Exception ex)
-        {
-            if (disposed || !ReferenceEquals(entry, History.Current)) return false;
-            Status = ProviderErrors.StatusMessage(ex, "Apply variant", settings.Route(Chrome.Tier).BaseUrl);
-            StatusDetail = ex.Message;
-            IsError = true;
-            StatusSettingsTab = ProviderErrors.SettingsTabFor(ex);
-            return false;
-        }
-        finally
-        {
-            if (--extraBusyCount == 0) IsExtraBusy = false;
-        }
+            applied = true;
+        },
+        () => Status = "Variant apply cancelled",
+        ex => ReportProviderError(ProviderErrorMessage("Apply variant", ex), ex));
+        return applied;
     }
 
     static bool TryFindInsightMatch(string output, WordInsight insight, string replacement, out int matchStart, out int matchLength)
@@ -1027,12 +992,7 @@ public sealed partial class TranslateViewModel : Observable, IDisposable
     {
         CommitOutputEdit();
         disposed = true;
-        var prevCopyCts = Interlocked.Exchange(ref copyStatusCts, null);
-        if (prevCopyCts is not null)
-        {
-            try { prevCopyCts.Cancel(); } catch (ObjectDisposedException) { }
-            prevCopyCts.Dispose();
-        }
+        Cts.CancelAndDispose(ref copyStatusCts);
         Speak.Dispose();
         Dictation.Dispose();
         Usage.Dispose();

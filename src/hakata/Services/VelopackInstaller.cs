@@ -67,7 +67,7 @@ internal sealed class VelopackInstaller : IUpdateInstaller
                 UpdateManager m;
                 lock (gate)
                 {
-                    m = manager ??= new UpdateManager(new GithubSource($"https://github.com/{metadata.Author}/{metadata.RepositoryName}", null, false));
+                    m = manager ??= new UpdateManager(new GithubSource(metadata.RepoUrl, null, false));
                 }
                 return m.IsInstalled ? m : null;
             }

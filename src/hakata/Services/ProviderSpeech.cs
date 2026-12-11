@@ -86,16 +86,11 @@ public sealed partial class OpenAiCompatibleProvider
         var body = await ProviderHttp.ReadTextCappedAsync(res.Content, ProviderHttp.MaxBody, ct);
         var root = Jsons.TryParse(body);
         // an OpenAI-compatible endpoint answers {"text": "…"}; a raw body is the transcript itself
-        var transcript = root is { ValueKind: JsonValueKind.Object } parsed
-                         && parsed.TryGetProperty("text", out var field) && field.ValueKind == JsonValueKind.String
+        var transcript = root is { } parsed && Jsons.TryProp(parsed, "text", out var field) && field.ValueKind == JsonValueKind.String
             ? field.GetString() : null;
         var text = (transcript ?? body).Trim();
         // some providers bill the call and say so (`usage` carrying `cost` and `seconds`)
-        double? cost = root is { ValueKind: JsonValueKind.Object } billed &&
-                       Jsons.TryProp(billed, "usage", out var usage) &&
-                       Jsons.Num(usage, "cost") is { } amount && amount >= 0
-            ? amount
-            : null;
+        double? cost = root is { } billed ? Jsons.ReportedCost(billed) : null;
         return (text, cost);
     }
 
@@ -153,8 +148,7 @@ public sealed partial class OpenAiCompatibleProvider
             input = text,
             voice = voice.Length > 0 ? voice : null,
         };
-        using var res = await ProviderHttp.PostAsync(http, url, ProviderHttp.JsonContent(payload), route.ApiKey, ct, settings.CustomHeaders);
-        await ProviderHttp.EnsureOk(res, ct);
+        using var res = await ProviderHttp.PostJsonOkAsync(http, url, payload, route.ApiKey, ct, settings.CustomHeaders);
         var mime = res.Content.Headers.ContentType?.MediaType ?? "audio/mpeg";
         var body = await ProviderHttp.ReadBytesCappedAsync(res.Content, MaxSpeechBytes, ct);
         if (mime is not ("application/json" or "text/plain"))
@@ -187,10 +181,7 @@ public sealed partial class OpenAiCompatibleProvider
         var mime = Jsons.Str(audio, "mime_type");
         if (mime.Length == 0) mime = "audio/mpeg";
 
-        double? cost = Jsons.TryProp(root, "usage", out var usage) &&
-                       Jsons.Num(usage, "cost") is { } amount && amount >= 0
-            ? amount
-            : null;
+        var cost = Jsons.ReportedCost(root);
 
         var base64 = Jsons.Str(audio, "b64_json");
         if (base64.Length > 0)

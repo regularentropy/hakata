@@ -58,8 +58,8 @@ public sealed partial class SpeakViewModel : Observable, IDisposable
     public void Dispose()
     {
         history.Changed -= Prune;
-        Interlocked.Exchange(ref cts, null)?.Dispose();
-        Interlocked.Exchange(ref exportCts, null)?.Dispose();
+        Cts.CancelAndDispose(ref cts);
+        Cts.CancelAndDispose(ref exportCts);
     }
 
     /// <summary>
@@ -116,10 +116,7 @@ public sealed partial class SpeakViewModel : Observable, IDisposable
         var (entry, key) = CacheKeyFor(text);
         if (entry is not null && settings.CacheSound && cache.Get(entry.Id, key) is { } hit)
             return (hit.Audio, hit.MimeType);
-        var nextExportCts = new CancellationTokenSource();
-        var oldExportCts = Interlocked.Exchange(ref exportCts, nextExportCts);
-        oldExportCts?.Dispose();
-        var token = nextExportCts.Token;
+        var token = Cts.Replace(ref exportCts).Token;
         try
         {
             var (audio, mimeType) = await RenderAsync(text, entry, key, token);
@@ -180,7 +177,7 @@ public sealed partial class SpeakViewModel : Observable, IDisposable
     {
         if (IsSpeaking)
         {
-            SafeCancel(cts); // a render still in flight never reaches the player
+            Cts.SafeCancel(cts); // a render still in flight never reaches the player
             player.Stop();   // a clip already playing ends here
             return;
         }
@@ -192,10 +189,7 @@ public sealed partial class SpeakViewModel : Observable, IDisposable
             return;
         }
 
-        var nextCts = new CancellationTokenSource();
-        var oldCts = Interlocked.Exchange(ref cts, nextCts);
-        oldCts?.Dispose();
-        var ct = nextCts.Token;
+        var ct = Cts.Replace(ref cts).Token;
         IsSpeaking = true;
         setError(false);
         Prune(); // a lowered limit or a fresh favorite applies before the lookup
@@ -242,14 +236,7 @@ public sealed partial class SpeakViewModel : Observable, IDisposable
     /// <summary>A profile swap must be able to end both a render and a playing clip.</summary>
     public void Cancel()
     {
-        SafeCancel(cts);
-        SafeCancel(exportCts);
+        Cts.SafeCancel(cts, exportCts);
         player.Stop();
-    }
-
-    static void SafeCancel(CancellationTokenSource? source)
-    {
-        if (source is null) return;
-        try { source.Cancel(); } catch (ObjectDisposedException) { }
     }
 }

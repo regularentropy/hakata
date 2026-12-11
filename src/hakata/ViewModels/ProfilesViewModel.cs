@@ -234,9 +234,6 @@ public sealed partial class ProfilesViewModel : Observable
         var entries = Profiles.List(baseDir);
         var active = Profiles.ActiveName(baseDir, entries);
         var currentDir = AppSettings.Dir;
-        // "running elsewhere" = another process holds the dir's guard; this process's own guard
-        // (the profile this instance runs) does not count — same probe as the picker window
-        var own = Program.Guard.CurrentDir;
         return entries
             .Select(e => new ProfileRow(
                 e.Name,
@@ -244,16 +241,10 @@ public sealed partial class ProfilesViewModel : Observable
                 e.IsDefault,
                 Profiles.NameEquals(e.Name, active),
                 Profiles.SameDir(e.Dir, currentDir),
-                InstanceGuard.IsHeld(e.Dir) && !(own is not null && Profiles.SameDir(e.Dir, own)),
-                IsPasswordProtected(e.Dir),
+                Profiles.HeldByOtherInstance(e.Dir),
+                HistoryCrypto.IsPasswordProtected(e.Dir),
                 Directory.Exists(e.Dir)))
             .ToList();
-    }
-
-    static bool IsPasswordProtected(string dir)
-    {
-        try { return HistoryCrypto.IsPasswordKeyFile(dir); }
-        catch { return false; }
     }
 
     void ApplyRows(List<ProfileRow> wanted)
@@ -285,13 +276,7 @@ public sealed partial class ProfilesViewModel : Observable
     [RelayCommand]
     void StartClone()
     {
-        if (Switching()) return;
-        if (RequireSelected() is not { } row) return;
-        if (row.Running)
-        {
-            Say($"Close the other window using '{row.Name}' before cloning it", error: true);
-            return;
-        }
+        if (RequireCloneableSource() is not { } row) return;
         CloneName = SuggestCloneName(row.Name);
         IsCloning = true;
         Say("");
@@ -309,13 +294,7 @@ public sealed partial class ProfilesViewModel : Observable
 
     internal bool CloneSelectedWithKey(byte[]? sourceDek, AppSettings? fallbackSourceSettings)
     {
-        if (Switching()) return false;
-        if (RequireSelected() is not { } row) return false;
-        if (row.Running)
-        {
-            Say($"Close the other window using '{row.Name}' before cloning it", error: true);
-            return false;
-        }
+        if (RequireCloneableSource() is not { } row) return false;
         var target = CloneName.Trim();
         var ok = Guarded(
             () => Profiles.CloneSettings(Profiles.BaseDir, row.Name, target, sourceDek, fallbackSourceSettings),
@@ -409,13 +388,23 @@ public sealed partial class ProfilesViewModel : Observable
         Refresh();
     }
 
+    ProfileRow? RequireCloneableSource()
+    {
+        if (Switching()) return null;
+        if (RequireSelected() is not { } row) return null;
+        if (row.Running)
+        {
+            Say($"Close the other window using '{row.Name}' before cloning it", error: true);
+            return null;
+        }
+        return row;
+    }
+
     [RelayCommand]
     void FocusSelected()
     {
-        if (RequireSelected() is not { } row) return;
-        if (!row.Running) return;
-        Program.RaiseInstance(row.Dir);
-        Say($"Brought '{row.Name}' window to the front");
+        if (RequireSelected() is not { } row || !row.Running) return;
+        FocusRow(row);
     }
 
     /// <summary>Makes the selected profile the one a plain launch opens (the active-profile pointer),
@@ -423,16 +412,9 @@ public sealed partial class ProfilesViewModel : Observable
     [RelayCommand]
     void SetDefault()
     {
-        if (Switching()) return;
-        var row = Selected;
-        if (row is null) return; // any existing profile can be the launch default, including the running one
-        try
-        {
-            Profiles.SetActive(Profiles.BaseDir, row.Name);
-            Say($"'{row.Name}' is now the startup default for plain launches");
-        }
-        catch (Exception ex) { Say(ex.Message, error: true); }
-        Refresh();
+        if (Switching() || Selected is not { } row) return; // any existing profile can be the launch default, including the running one
+        Guarded(() => Profiles.SetActive(Profiles.BaseDir, row.Name),
+            $"'{row.Name}' is now the startup default for plain launches");
     }
 
     /// <summary>Runs the selected profile in a second app instance (--profile: own mutex, pointer untouched).</summary>
@@ -442,13 +424,14 @@ public sealed partial class ProfilesViewModel : Observable
         if (Switching()) return;
         if (RequireSelected() is not { } row) return;
         if (row.IsRunning) { Say("This window is already using that profile", error: true); return; }
-        if (row.Running)
-        {
-            Program.RaiseInstance(row.Dir);
-            Say($"Brought '{row.Name}' window to the front");
-            return;
-        }
+        if (row.Running) { FocusRow(row); return; }
         Relaunch.Self(profile: row.Name);
+    }
+
+    void FocusRow(ProfileRow row)
+    {
+        Program.RaiseInstance(row.Dir);
+        Say($"Brought '{row.Name}' window to the front");
     }
 
     /// <summary>One profile as the list shows it; record equality keeps Refresh() from churning the list.

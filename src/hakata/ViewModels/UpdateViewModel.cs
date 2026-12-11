@@ -114,10 +114,7 @@ internal sealed partial class UpdateViewModel : Observable
             nameof(ShowRestart), nameof(ShowProgress), nameof(IgnoreText));
 
     /// <summary>The window closed: an in-flight download has no UI left to report to.</summary>
-    internal void Cancel()
-    {
-        try { cancellation.Cancel(); } catch (ObjectDisposedException) { }
-    }
+    internal void Cancel() => Cts.SafeCancel(cancellation);
 
     [RelayCommand]
     async Task Download()

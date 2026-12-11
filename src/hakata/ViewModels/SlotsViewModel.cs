@@ -425,11 +425,13 @@ public sealed partial class SlotsViewModel : Observable
     void RaiseEffortChoices() =>
         Notify(nameof(ReasoningEffortChoice), nameof(BasicEffortChoice), nameof(StandardEffortChoice), nameof(BestEffortChoice));
 
+    static T FindChoice<T>(ObservableCollection<T> choices, Func<T, bool> match) =>
+        choices.FirstOrDefault(match) ?? choices[0];
+
     static EffortChoice FindEffort(ObservableCollection<EffortChoice> choices, string? value)
     {
         var wanted = value?.Trim() ?? "";
-        return choices.FirstOrDefault(c => string.Equals(c.Value, wanted, StringComparison.OrdinalIgnoreCase))
-               ?? choices[0];
+        return FindChoice(choices, c => string.Equals(c.Value, wanted, StringComparison.OrdinalIgnoreCase));
     }
 
     // A ComboBox nulls its SelectedItem while the item list is rebuilt; that is not a user choice,
@@ -474,9 +476,7 @@ public sealed partial class SlotsViewModel : Observable
         if (name.Length > 0 && !wanted.Any(p => ProviderConfig.SameName(p.Value, name)))
             wanted.Add(new ProviderChoice(name, $"{name} (missing)"));
 
-        if (target.SequenceEqual(wanted)) return;
-        target.Clear();
-        foreach (var choice in wanted) target.Add(choice);
+        CollectionSync.ReplaceIfChanged(target, wanted);
     }
 
     void RefreshSlotProviders()
@@ -496,8 +496,7 @@ public sealed partial class SlotsViewModel : Observable
     static ProviderChoice FindProvider(ObservableCollection<ProviderChoice> choices, string? value)
     {
         var wanted = value?.Trim() ?? "";
-        return choices.FirstOrDefault(c => ProviderConfig.SameName(c.Value, wanted))
-               ?? choices[0];
+        return FindChoice(choices, c => ProviderConfig.SameName(c.Value, wanted));
     }
 
     public ProviderChoice BasicProviderChoice
@@ -541,27 +540,15 @@ public sealed partial class SlotsViewModel : Observable
 
     List<string> ChatModelsFor(string? providerName)
     {
-        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var list = new List<string>();
         var row = owner.Providers.Row(providerName);
-        if (row is null) return list;
-        if (row.Model?.Trim() is { Length: > 0 } def && seen.Add(def)) list.Add(def);
-        foreach (var id in row.AllChatIds)
-            if (seen.Add(id)) list.Add(id);
-        return list;
+        if (row is null) return [];
+        return ProviderRow.ParseIds(new[] { row.Model }.Concat(row.AllChatIds));
     }
 
     List<string> SpeechModelsFor(string? providerName)
     {
-        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var list = new List<string>();
         var row = owner.Providers.Row(providerName);
-        if (row is not null)
-        {
-            foreach (var id in owner.Providers.SpeechIds(row))
-                if (seen.Add(id)) list.Add(id);
-        }
-        return list;
+        return row is not null ? ProviderRow.ParseIds(owner.Providers.SpeechIds(row)) : [];
     }
 
     List<string> SoundModelsFor(string? providerName)

@@ -67,6 +67,12 @@ public static class Jsons
         return double.IsFinite(number) ? number : null;
     }
 
+    /// <summary>Non-negative <c>usage.cost</c> reported by a provider, or null.</summary>
+    internal static double? ReportedCost(JsonElement root) =>
+        TryProp(root, "usage", out var usage) && Num(usage, "cost") is { } amount && amount >= 0
+            ? amount
+            : null;
+
     public static string Str(string raw, string name) => TryGet(raw, name) ?? "";
 
     public static string? TryGet(string raw, string name)

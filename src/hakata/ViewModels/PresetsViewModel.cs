@@ -249,17 +249,9 @@ public sealed partial class PresetsViewModel : Observable
         OnPropertyChanged(nameof(IsModified));
     }
 
-    bool CanMoveUp => SelectedPreset is { } up && Items.IndexOf(up) > 0;
+    bool CanMoveUp => CollectionSync.CanMove(Items, SelectedPreset, -1);
 
-    bool CanMoveDown
-    {
-        get
-        {
-            if (SelectedPreset is not { } down) return false;
-            var i = Items.IndexOf(down);
-            return i >= 0 && i < Items.Count - 1;
-        }
-    }
+    bool CanMoveDown => CollectionSync.CanMove(Items, SelectedPreset, 1);
 
     [RelayCommand(CanExecute = nameof(CanMoveUp))]
     void MoveUp() => Move(-1);
@@ -270,13 +262,8 @@ public sealed partial class PresetsViewModel : Observable
     void Move(int delta)
     {
         if (SelectedPreset is not { } preset) return;
-        var from = settings.Options.Presets.IndexOf(preset);
-        var to = from + delta;
-        if (from < 0 || to < 0 || to >= settings.Options.Presets.Count) return;
         // Items and the settings list hold the same objects in the same order, so both move together
-        settings.Options.Presets.RemoveAt(from);
-        settings.Options.Presets.Insert(to, preset);
-        Items.Move(from, to); // Move keeps the selection bound to the same object; RemoveAt nulls it
+        if (!CollectionSync.MoveItem(Items, settings.Options.Presets, preset, delta)) return;
         SelectedPreset = preset; // the bound picker can still drop SelectedItem on Move — re-assert it
         NotifyMoveAndSave();
     }

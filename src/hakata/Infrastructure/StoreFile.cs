@@ -3,6 +3,7 @@ using System.IO;
 using System.Runtime.Versioning;
 using System.Text;
 using System.Threading.Tasks;
+using Hakata.Models;
 
 namespace Hakata.Infrastructure;
 
@@ -29,7 +30,7 @@ internal static class StoreFile
         if (OperatingSystem.IsWindows()) return;
         // the user's own HAKATA_HOME root keeps its mode; directories the app creates under
         // it (profiles/, a profile dir) are still narrowed
-        if (Environment.GetEnvironmentVariable("HAKATA_HOME") is { Length: > 0 } home
+        if (Environment.GetEnvironmentVariable(AppSettings.HomeEnvVar) is { Length: > 0 } home
             && Profiles.SameDir(dir, home)) return;
         try
         {
@@ -38,6 +39,12 @@ internal static class StoreFile
             if ((current & ~wanted) != 0) File.SetUnixFileMode(dir, wanted);
         }
         catch (Exception) { /* a mode that cannot be narrowed is not worth failing the caller */ }
+    }
+
+    internal static void EnsurePrivateDir(string dir)
+    {
+        Directory.CreateDirectory(dir);
+        RestrictDir(dir);
     }
 
     /// <summary>True when an existing directory is not writable by the running user off Windows —
@@ -230,6 +237,18 @@ internal static class StoreFile
             DeleteQuietly(tmp);
             throw;
         }
+    }
+
+    internal static void WriteAtomicRestrictedBytes(string path, byte[] bytes)
+    {
+        WriteAtomic(path, tmp => WriteRestrictedBytes(tmp, bytes));
+        RestrictFile(path);
+    }
+
+    internal static void WriteAtomicRestrictedText(string path, string contents)
+    {
+        WriteAtomic(path, tmp => WriteRestrictedText(tmp, contents));
+        RestrictFile(path);
     }
 
     /// <summary>Deletes each path, ignoring every failure — cleanup must never mask the real error.</summary>

@@ -115,18 +115,8 @@ public sealed partial class ProvidersViewModel : Observable
         ? model?.Trim() is { Length: > 0 } id ? name + " · " + id : name
         : model?.Trim() ?? "";
 
-    internal static void Fill(ObservableCollection<string> target, IEnumerable<string> wanted)
-    {
-        var list = wanted as IReadOnlyList<string> ?? wanted.ToList();
-        if (target.SequenceEqual(list)) return;
-        if (target is BatchObservableCollection<string> batch)
-        {
-            batch.ReplaceAll(list);
-            return;
-        }
-        target.Clear();
-        foreach (var id in list) target.Add(id);
-    }
+    internal static void Fill(ObservableCollection<string> target, IEnumerable<string> wanted) =>
+        CollectionSync.ReplaceIfChanged(target, wanted as IReadOnlyList<string> ?? wanted.ToList());
 
     internal void AppendStatus(string text) => ModelStatus += text;
 
@@ -197,13 +187,7 @@ public sealed partial class ProvidersViewModel : Observable
     /// <summary>Cancels a pending reload — closing the dialog must not leave its probe running.</summary>
     internal void CancelPending() => CancelCurrent();
 
-    void CancelCurrent()
-    {
-        var cts = modelsCts;
-        if (cts is null) return;
-        try { cts.Cancel(); }
-        catch (ObjectDisposedException) { /* a finished run already disposed its own source */ }
-    }
+    void CancelCurrent() => Cts.SafeCancel(modelsCts);
 
     /// <summary>Reloads the listings when a connection field settles, so the user picks instead of typing ids.</summary>
     internal void QueueModelsReload() => Reload(TypeDebounce, probe: false);

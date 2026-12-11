@@ -22,10 +22,7 @@ public static class Profiles
 
     /// <summary>The base directory: HAKATA_HOME when set, else %AppData%/hakata.
     /// It is the structural root (pointer + profiles/), not a data dir itself.</summary>
-    public static string BaseDir =>
-        Environment.GetEnvironmentVariable("HAKATA_HOME") is { Length: > 0 } custom
-            ? custom
-            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "hakata");
+    public static string BaseDir => AppSettings.DefaultBaseDir;
 
     /// <summary>The default profile's directory: <c>&lt;base&gt;/profiles/default</c>.</summary>
     public static string DefaultDir(string baseDir) => Path.Combine(baseDir, "profiles", DefaultName);
@@ -136,12 +133,7 @@ public static class Profiles
         Directory.CreateDirectory(baseDir);
         var pointer = Path.Combine(baseDir, "active-profile");
         // unique per call: two writers (this instance and the picker path) must not race on one fixed temp name
-        StoreFile.WriteAtomic(pointer, tmp =>
-        {
-            File.WriteAllText(tmp, name);
-            StoreFile.RestrictFile(tmp); // restrict before the move: the moved file keeps its mode
-        });
-        StoreFile.RestrictFile(pointer); // the pointer names private data directories
+        StoreFile.WriteAtomicRestrictedText(pointer, name); // the pointer names private data directories
     }
 
     // \z, not $: .NET's $ also matches before a trailing '\n', which must not sneak past
@@ -174,13 +166,29 @@ public static class Profiles
         return !ReservedDeviceNames.Contains(name.Split('.')[0].Trim());
     }
 
-    /// <summary>Creates &lt;base&gt;/profiles/&lt;name&gt; and returns its directory.</summary>
-    public static string Create(string baseDir, string name)
+    static void EnsureNewNameAvailable(string baseDir, string name)
     {
         if (!IsValidName(name))
             throw new InvalidOperationException($"invalid profile name '{name}'");
         if (List(baseDir).Any(e => NameEquals(e.Name, name)))
             throw new InvalidOperationException($"profile '{name}' already exists");
+    }
+
+    static InstanceGuard AcquireProfileGuard(string dir)
+    {
+        var guard = new InstanceGuard();
+        if (!guard.TryAcquire(dir))
+        {
+            guard.Dispose();
+            throw new InvalidOperationException("the profile is running in another instance");
+        }
+        return guard;
+    }
+
+    /// <summary>Creates &lt;base&gt;/profiles/&lt;name&gt; and returns its directory.</summary>
+    public static string Create(string baseDir, string name)
+    {
+        EnsureNewNameAvailable(baseDir, name);
         var dir = Path.Combine(baseDir, "profiles", name);
         Directory.CreateDirectory(dir);
         // the CreateDirectory chain (profiles/, profiles/<name>) lands 0755 off Windows; narrow it (S1.8)
@@ -200,10 +208,7 @@ public static class Profiles
             ?? throw new InvalidOperationException($"profile '{sourceName}' does not exist");
         if (HeldByOtherInstance(source.Dir))
             throw new InvalidOperationException("the profile is running in another instance");
-        if (!IsValidName(targetName))
-            throw new InvalidOperationException($"invalid profile name '{targetName}'");
-        if (List(baseDir).Any(e => NameEquals(e.Name, targetName)))
-            throw new InvalidOperationException($"profile '{targetName}' already exists");
+        EnsureNewNameAvailable(baseDir, targetName);
 
         AppSettings? clonedSettings = null;
         var sourceSettingsPath = Path.Combine(source.Dir, "settings.json");
@@ -250,15 +255,15 @@ public static class Profiles
         }
     }
 
-    /// <summary>The shared Rename/Delete guard: the named profile must exist, and must not be the
-    /// default, this run's own dir, or held by another live instance — Directory.Move/Delete on it
-    /// would destroy live data. The verb ("renamed"/"deleted") only shapes the default-profile message.</summary>
-    static ProfileEntry GuardNotRunning(string baseDir, string name, string verb)
+    /// <summary>The shared Rename/Delete/Reset guard: the named profile must exist, and must not be
+    /// the default (unless <paramref name="defaultVerb"/> is null), this run's own dir, or held by
+    /// another live instance — Directory.Move/Delete on it would destroy live data.</summary>
+    static ProfileEntry GuardNotRunning(string baseDir, string name, string? defaultVerb)
     {
         var entry = List(baseDir).FirstOrDefault(e => NameEquals(e.Name, name))
             ?? throw new InvalidOperationException($"profile '{name}' does not exist");
-        if (entry.IsDefault)
-            throw new InvalidOperationException($"the default profile cannot be {verb}");
+        if (defaultVerb is not null && entry.IsDefault)
+            throw new InvalidOperationException($"the default profile cannot be {defaultVerb}");
         if (SameDir(entry.Dir, AppSettings.Dir))
             throw new InvalidOperationException("the running app uses this profile");
         if (HeldByOtherInstance(entry.Dir))
@@ -270,18 +275,13 @@ public static class Profiles
     public static void Rename(string baseDir, string oldName, string newName)
     {
         var entry = GuardNotRunning(baseDir, oldName, "renamed");
-        if (!IsValidName(newName))
-            throw new InvalidOperationException($"invalid profile name '{newName}'");
-        if (List(baseDir).Any(e => NameEquals(e.Name, newName)))
-            throw new InvalidOperationException($"profile '{newName}' already exists");
+        EnsureNewNameAvailable(baseDir, newName);
         // read the pointer before the move: after it the old name no longer resolves
         var wasActive = NameEquals(ActiveName(baseDir), oldName);
         var newDir = Path.Combine(baseDir, "profiles", newName);
         // hold the profile's own instance guard across the move: a concurrently launching
         // instance cannot acquire it in between, so the dir moved is never one it just opened
-        using var guard = new InstanceGuard();
-        if (!guard.TryAcquire(entry.Dir))
-            throw new InvalidOperationException("the profile is running in another instance");
+        using var guard = AcquireProfileGuard(entry.Dir);
         Directory.Move(entry.Dir, newDir);
         if (wasActive)
         {
@@ -301,9 +301,7 @@ public static class Profiles
         if (NameEquals(ActiveName(baseDir), name))
             throw new InvalidOperationException("the active profile cannot be deleted");
         // same guard-held move as Rename: the check above can go stale while another instance launches
-        using var guard = new InstanceGuard();
-        if (!guard.TryAcquire(entry.Dir))
-            throw new InvalidOperationException("the profile is running in another instance");
+        using var guard = AcquireProfileGuard(entry.Dir);
         Directory.Delete(entry.Dir, recursive: true);
     }
 
@@ -311,15 +309,8 @@ public static class Profiles
     /// forgotten password can be cleared without leaving orphaned encrypted files behind.</summary>
     public static void Reset(string baseDir, string name)
     {
-        var entry = List(baseDir).FirstOrDefault(e => NameEquals(e.Name, name))
-            ?? throw new InvalidOperationException($"profile '{name}' does not exist");
-        if (SameDir(entry.Dir, AppSettings.Dir))
-            throw new InvalidOperationException("the running app uses this profile");
-        if (HeldByOtherInstance(entry.Dir))
-            throw new InvalidOperationException("the profile is running in another instance");
-        using var guard = new InstanceGuard();
-        if (!guard.TryAcquire(entry.Dir))
-            throw new InvalidOperationException("the profile is running in another instance");
+        var entry = GuardNotRunning(baseDir, name, defaultVerb: null);
+        using var guard = AcquireProfileGuard(entry.Dir);
         ClearProfileContents(entry.Dir);
     }
 
@@ -350,7 +341,7 @@ public static class Profiles
     /// <summary>True when a live instance other than this one holds the dir's guard. Directory.Move/Delete
     /// on it would destroy that instance's files, so Rename/Delete refuse here even when a caller
     /// forgets the UI-level check. This instance's own guard does not count.</summary>
-    static bool HeldByOtherInstance(string dir) =>
+    internal static bool HeldByOtherInstance(string dir) =>
         InstanceGuard.IsHeld(dir) && !(Program.Guard.CurrentDir is { } own && SameDir(dir, own));
 
     /// <summary>The profile named by a <c>--profile name</c> / <c>--profile=name</c> launch argument

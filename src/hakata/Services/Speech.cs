@@ -161,8 +161,7 @@ public sealed class SpeechPlayer : ISpeechPlayer
         using var done = new ManualResetEventSlim();
         try
         {
-            Directory.CreateDirectory(dir);
-            StoreFile.RestrictDir(dir);
+            StoreFile.EnsurePrivateDir(dir);
             // the clip is the user's text spoken aloud: created owner-only (0600 off Windows), never world-readable
             var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write };
             if (!OperatingSystem.IsWindows())

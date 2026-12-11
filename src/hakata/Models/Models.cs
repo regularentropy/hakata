@@ -78,6 +78,12 @@ internal static class ModelNotify
         handler?.Invoke(sender, new PropertyChangedEventArgs(name!));
         return true;
     }
+
+    public static void Notify(INotifyPropertyChanged sender, PropertyChangedEventHandler? handler,
+        params string[] names)
+    {
+        foreach (var name in names) handler?.Invoke(sender, new PropertyChangedEventArgs(name));
+    }
 }
 
 /// <summary>A terminology rule: either translate a term as a fixed target or keep it untranslated,
@@ -154,10 +160,7 @@ public sealed class GlossaryEntry : INotifyPropertyChanged
     bool Set<T>(ref T field, T value, [CallerMemberName] string? propertyName = null) =>
         ModelNotify.Set(this, PropertyChanged, ref field, value, propertyName);
 
-    void Notify(params string[] names)
-    {
-        foreach (var name in names) PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
-    }
+    void Notify(params string[] names) => ModelNotify.Notify(this, PropertyChanged, names);
 }
 
 /// <summary>Per-request translation options.</summary>
@@ -210,10 +213,7 @@ public sealed record HistoryEntry : INotifyPropertyChanged
     bool Set<T>(ref T field, T value, [CallerMemberName] string? name = null) =>
         ModelNotify.Set(this, PropertyChanged, ref field, value, name);
 
-    void Notify(params string[] names)
-    {
-        foreach (var name in names) PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
-    }
+    void Notify(params string[] names) => ModelNotify.Notify(this, PropertyChanged, names);
 
     public string Id { get; init; } = Guid.NewGuid().ToString("n");
     public string From { get; init; } = "auto";
@@ -369,6 +369,19 @@ public sealed record TokenUsage(int PromptTokens, int CompletionTokens, bool Est
     /// <summary>Usage for providers that never reported one: character estimates for both sides.</summary>
     public static TokenUsage EstimatedFor(string source, string output) =>
         new(Estimate(source), Estimate(output), Estimated: true);
+
+    public TokenUsage AddTokens(TokenUsage other) => this with
+    {
+        PromptTokens = PromptTokens + other.PromptTokens,
+        CompletionTokens = CompletionTokens + other.CompletionTokens,
+        Estimated = Estimated || other.Estimated,
+    };
+
+    public TokenUsage Add(TokenUsage other) => new(
+        PromptTokens + other.PromptTokens,
+        CompletionTokens + other.CompletionTokens,
+        Estimated || other.Estimated,
+        ReportedCost is { } a && other.ReportedCost is { } b ? a + b : ReportedCost ?? other.ReportedCost);
 
     /// <summary>
     /// "↑123 ↓456 tokens · ~$0.0042" — the price part appears when a price is configured or the provider reported one.

@@ -123,6 +123,9 @@ public sealed class AppSettings
     // request and network parameters
     public const double DefaultTemperature = 0.2;
     public double Temperature { get; set; } = DefaultTemperature;
+
+    public static double ClampTemperature(double value) =>
+        double.IsFinite(value) ? Math.Clamp(value, 0.0, 2.0) : DefaultTemperature;
     public int MaxTokens { get; set; }
     public string ProxyUrl { get; set; } = "";
     public List<CustomHeader> CustomHeaders { get; set; } = [];
@@ -166,8 +169,10 @@ public sealed class AppSettings
     public string IgnoredUpdateTag { get; set; } = "";
 
     // window geometry, restored on the next run
-    public double WindowWidth { get; set; } = 1040;
-    public double WindowHeight { get; set; } = 700;
+    public const double DefaultWindowWidth = 1040;
+    public const double DefaultWindowHeight = 700;
+    public double WindowWidth { get; set; } = DefaultWindowWidth;
+    public double WindowHeight { get; set; } = DefaultWindowHeight;
     public int? WindowX { get; set; }
     public int? WindowY { get; set; }
     public bool WindowMaximized { get; set; }
@@ -268,13 +273,16 @@ public sealed class AppSettings
     /// <summary>Set by Program.Main to the resolved profile dir. Wins over HAKATA_HOME so the
     /// env var keeps its original meaning (user-set custom home) for Profiles.BaseDir and the dir-mode
     /// check — publishing the profile dir into the env var would make BaseDir return the profile itself.</summary>
+    public const string HomeEnvVar = "HAKATA_HOME";
+    public static string DefaultBaseDir =>
+        Environment.GetEnvironmentVariable(HomeEnvVar) is { Length: > 0 } custom
+            ? custom
+            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "hakata");
+
     internal static string? DirOverride;
 
     public static string Dir =>
-        DirOverride is { Length: > 0 } profileDir ? profileDir
-            : Environment.GetEnvironmentVariable("HAKATA_HOME") is { Length: > 0 } custom
-                ? custom
-                : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "hakata");
+        DirOverride is { Length: > 0 } profileDir ? profileDir : DefaultBaseDir;
 
     public static string FilePath => Path.Combine(Dir, "settings.json");
 

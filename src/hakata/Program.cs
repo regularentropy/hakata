@@ -59,7 +59,7 @@ class Program
         // root — pointer file plus profiles/ only; every profile, "default" included, lives in
         // <base>/profiles/<name>. With HAKATA_HOME set the app keeps dir mode: the env path
         // itself is the data dir, verbatim.
-        var envHome = Environment.GetEnvironmentVariable("HAKATA_HOME");
+        var envHome = Environment.GetEnvironmentVariable(AppSettings.HomeEnvVar);
         var dirMode = !string.IsNullOrEmpty(envHome);
         if (dirMode)
         {
@@ -79,7 +79,7 @@ class Program
         {
             var msg = $"HAKATA_HOME {baseDir} is group/world-writable or not writable by this user: another local user can replace settings.json/history.key";
             Console.Error.WriteLine(msg);
-            LogNote(Path.Combine(baseDir, "crash.log"), msg);
+            LogNote(Path.Combine(baseDir, CrashLogFileName), msg);
             return 3;
         }
         if (!dirMode)
@@ -110,7 +110,7 @@ class Program
                 Environment.SetEnvironmentVariable("HAKATA_PROFILE_AUTO", "1");
         }
 
-        CrashLogPath = Path.Combine(activeDir, "crash.log");
+        CrashLogPath = Path.Combine(activeDir, CrashLogFileName);
         // a relaunched child (profile picker switch) can reach acquire before the parent has exited
         // and released its guard, so retry briefly before signalling the existing instance
         for (var i = 0; ; i++)
@@ -142,11 +142,16 @@ class Program
         return BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
     }
 
+    internal const string CrashLogFileName = "crash.log";
+
+    internal static string ResolveCrashLogPath() =>
+        CrashLogPath is { Length: > 0 } captured ? captured : Path.Combine(AppSettings.Dir, CrashLogFileName);
+
     internal static void LogCrash(Exception? ex)
     {
         try
         {
-            var path = CrashLogPath is { Length: > 0 } captured ? captured : Path.Combine(AppSettings.Dir, "crash.log");
+            var path = ResolveCrashLogPath();
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             // one file per era: a steady crash loop must not fill the disk
             if (File.Exists(path) && new FileInfo(path).Length > 1_000_000)

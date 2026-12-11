@@ -93,7 +93,7 @@ internal static class LinkGuard
             return true;
         // Uri.Host keeps the brackets on an IPv6 literal; the parser wants them gone
         if (!IPAddress.TryParse(host.Trim('[', ']'), out var ip)) return false;
-        return !IsPublicAddress(ip.IsIPv4MappedToIPv6 ? ip.MapToIPv4() : ip);
+        return !IsPublicAddress(ip);
     }
 
     /// <summary>The gate on a client that carries credentials: a request with an
@@ -108,8 +108,7 @@ internal static class LinkGuard
         if (resolved.Length == 0) return false;
         foreach (var address in resolved)
         {
-            var mapped = address.IsIPv4MappedToIPv6 ? address.MapToIPv4() : address;
-            if (!IsPublicAddress(mapped)) return false;
+            if (!IsPublicAddress(address)) return false;
         }
         return true;
     }

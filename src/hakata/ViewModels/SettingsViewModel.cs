@@ -342,8 +342,7 @@ public sealed partial class SettingsViewModel : Observable, IDisposable
             : useOpenAiFallback ? FallbackVoices.ToList()
             : [];
 
-        if (!wanted.SequenceEqual(SoundVoices))
-            SoundVoices.ReplaceAll(wanted);
+        CollectionSync.ReplaceIfChanged(SoundVoices, wanted);
 
         var fallback = detected is { Length: > 0 } ? detected : wanted.FirstOrDefault() ?? "";
 
@@ -373,42 +372,27 @@ public sealed partial class SettingsViewModel : Observable, IDisposable
     // ---- speech URL hints -------------------------------------------------
 
     /// <summary>Names the endpoint the mic button will actually post to, so the derived guess is never invisible.</summary>
-    public string SpeechUrlHint
-    {
-        get
-        {
-            var typed = SpeechUrl?.Trim() ?? "";
-            if (typed.StartsWith("http://", StringComparison.OrdinalIgnoreCase))
-                return "Plain HTTP — the API key travels unencrypted to this endpoint.";
-            var baseUrl = ProvidersViewModel.Url(Providers.Row(Slots.SpeechProvider));
-            var derived = baseUrl.Length == 0 ? null : ProviderErrors.SafeUrl(() => ProviderUrls.AudioUrl(baseUrl));
-            return derived is null
-                ? "Empty posts to /audio/transcriptions on the provider's base URL."
-                : "Empty posts to " + derived +
-                  ". Set this when the chat URL has no transcription route (OpenRouter, Ollama, gateway compat paths).";
-        }
-    }
+    public string SpeechUrlHint => AudioUrlHint(SpeechUrl, Slots.SpeechProvider, ProviderUrls.AudioUrl, "/audio/transcriptions");
 
     partial void OnSpeechUrlChanged(string? value) => OnPropertyChanged(nameof(SpeechUrlHint));
 
     /// <summary>Same service for the sound button: names the endpoint the speech request will hit.</summary>
-    public string SoundUrlHint
-    {
-        get
-        {
-            var typed = SoundUrl?.Trim() ?? "";
-            if (typed.StartsWith("http://", StringComparison.OrdinalIgnoreCase))
-                return "Plain HTTP — the API key travels unencrypted to this endpoint.";
-            var baseUrl = ProvidersViewModel.Url(Providers.Row(Slots.SoundProvider));
-            var derived = baseUrl.Length == 0 ? null : ProviderErrors.SafeUrl(() => ProviderUrls.SpeakUrl(baseUrl));
-            return derived is null
-                ? "Empty posts to /audio/speech on the provider's base URL."
-                : "Empty posts to " + derived +
-                  ". Set this when the chat URL has no speech route (OpenRouter, Ollama, gateway compat paths).";
-        }
-    }
+    public string SoundUrlHint => AudioUrlHint(SoundUrl, Slots.SoundProvider, ProviderUrls.SpeakUrl, "/audio/speech");
 
     partial void OnSoundUrlChanged(string? value) => OnPropertyChanged(nameof(SoundUrlHint));
+
+    string AudioUrlHint(string? overrideUrl, string? providerName, Func<string, string> derive, string defaultPath)
+    {
+        var typed = overrideUrl?.Trim() ?? "";
+        if (typed.StartsWith("http://", StringComparison.OrdinalIgnoreCase))
+            return "Plain HTTP — the API key travels unencrypted to this endpoint.";
+        var baseUrl = ProvidersViewModel.Url(Providers.Row(providerName));
+        var derived = baseUrl.Length == 0 ? null : ProviderErrors.SafeUrl(() => derive(baseUrl));
+        return derived is null
+            ? $"Empty posts to {defaultPath} on the provider's base URL."
+            : "Empty posts to " + derived +
+              ". Set this when the chat URL has no transcription route (OpenRouter, Ollama, gateway compat paths).";
+    }
 
     // ---- save ------------------------------------------------------------
 

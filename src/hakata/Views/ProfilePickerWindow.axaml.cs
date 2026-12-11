@@ -47,15 +47,13 @@ public partial class ProfilePickerWindow : Window
     {
         this.manager = manager;
         // "running" = another process holds the dir's guard; this process's own guard (the active
-        // profile at a startup picker) does not count
-        var current = Program.Guard.CurrentDir;
         rows = profiles.Select(e => new Row(
             e.Name,
             e.Dir,
             e.IsDefault,
-            InstanceGuard.IsHeld(e.Dir) && !(current is not null && Profiles.SameDir(e.Dir, current)),
+            Profiles.HeldByOtherInstance(e.Dir),
             Profiles.NameEquals(e.Name, activeName),
-            IsPasswordProtected(e.Dir))).ToList();
+            HistoryCrypto.IsPasswordProtected(e.Dir))).ToList();
         InitializeComponent();
         Title = TitleText.Text = manager ? "Profile already open" : "Choose profile";
         // the "new instance" button only makes sense in manager mode, when another instance already
@@ -69,12 +67,6 @@ public partial class ProfilePickerWindow : Window
         var start = rows.ToList().FindIndex(r => Profiles.NameEquals(r.Name, activeName));
         List.SelectedIndex = start >= 0 ? start : 0;
         UpdateActionButtons();
-    }
-
-    static bool IsPasswordProtected(string dir)
-    {
-        try { return HistoryCrypto.IsPasswordKeyFile(dir); }
-        catch { return false; }
     }
 
     void OnSelectionChanged(object? sender, SelectionChangedEventArgs e) => UpdateActionButtons();

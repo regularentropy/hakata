@@ -58,6 +58,8 @@ internal sealed class AppMetadata
         return $"{releases}/tags/{tag}";
     }
 
+    public string RepoUrl => $"https://github.com/{Author}/{RepositoryName}";
+
     /// <summary>Web page URL for a specific release tag.</summary>
-    public string ReleaseByTagLink(string tag) => $"https://github.com/{Author}/{RepositoryName}/releases/tag/{tag}";
+    public string ReleaseByTagLink(string tag) => $"{RepoUrl}/releases/tag/{tag}";
 }

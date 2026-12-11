@@ -120,19 +120,10 @@ public partial class PasswordWindow : Window
         Window? owner, string profileDir, string profileName, bool allowSwitchProfile, bool allowResetProfile = false)
     {
         byte[]? dek = null;
-        var keyPath = HistoryCrypto.KeyPath(profileDir);
         var window = new PasswordWindow(setMode: false, pw =>
         {
-            try
-            {
-                var header = StoreFile.ReadAllTextCapped(keyPath, StoreFile.MaxStoreBytes);
-                dek = HistoryCrypto.UnwrapPassword(header, pw);
-                return dek is not null;
-            }
-            catch (Exception)
-            {
-                return false;
-            }
+            dek = HistoryCrypto.TryUnwrapPasswordFile(profileDir, pw);
+            return dek is not null;
         }, profileName, allowSwitchProfile, allowResetProfile);
         await ModalUi.ShowModal(window, window.completion, owner);
         return new ProfileUnlockResult(dek, window.switchRequested, window.resetRequested);

@@ -105,18 +105,21 @@ public sealed partial class OpenAiCompatibleProvider(HttpClient http, AppSetting
     {
         if (onUsage is null) return null;
         var total = new TokenUsage(0, 0, false);
-        return u => onUsage(total = new TokenUsage(total.PromptTokens + u.PromptTokens,
-            total.CompletionTokens + u.CompletionTokens, total.Estimated || u.Estimated,
-            total.ReportedCost is null && u.ReportedCost is null
-                ? null : (total.ReportedCost ?? 0) + (u.ReportedCost ?? 0)));
+        return u => onUsage(total = total.Add(u));
+    }
+
+    Task<string> CompleteFencedAsync(QualityTier tier, Func<string, string> systemForFence, string userText,
+        double temperature, CancellationToken ct, Action<TokenUsage>? onUsage)
+    {
+        var fence = NewFence();
+        return CompleteAsync(settings.Route(tier), systemForFence(fence),
+            Prompts.FencedUserText(userText, fence), temperature, ct, onUsage);
     }
 
     /// <summary>Detection is a one-line job ahead of the run: it stays on the cheap Basic route.</summary>
     public async Task<string> DetectAsync(string text, CancellationToken ct, Action<TokenUsage>? onUsage = null)
     {
-        var fence = NewFence();
-        var raw = await CompleteAsync(settings.Route(QualityTier.Basic), Prompts.DetectSystem(fence),
-            Prompts.FencedUserText(Prompts.UserText(text), fence), 0, ct, onUsage);
+        var raw = await CompleteFencedAsync(QualityTier.Basic, Prompts.DetectSystem, Prompts.UserText(text), 0, ct, onUsage);
         if (Jsons.TryGet(raw, "iso") is { Length: > 0 } iso) return iso;
         return "auto";
     }
@@ -125,10 +128,9 @@ public sealed partial class OpenAiCompatibleProvider(HttpClient http, AppSetting
     public async Task<(string Description, List<Alternative> Items)> AlternativesAsync(
         string text, string existing, string from, string to, CancellationToken ct, Action<TokenUsage>? onUsage = null)
     {
-        var fence = NewFence();
-        var raw = await CompleteAsync(settings.Route(settings.Tier),
-            Prompts.AlternativesSystem(from, to, settings.Options.AlternativesCount, fence),
-            Prompts.FencedUserText(Prompts.UserText(text, existing), fence), 0.7, ct, onUsage);
+        var raw = await CompleteFencedAsync(settings.Tier,
+            fence => Prompts.AlternativesSystem(from, to, settings.Options.AlternativesCount, fence),
+            Prompts.UserText(text, existing), 0.7, ct, onUsage);
         if (Jsons.TryParse(raw) is not { } root) return ("", []);
         var items = new List<Alternative>();
         foreach (var el in Jsons.Elements(root, "alternatives"))
@@ -146,9 +148,9 @@ public sealed partial class OpenAiCompatibleProvider(HttpClient http, AppSetting
     /// <summary>Insights read the translation on screen, on the same route that wrote it.</summary>
     public async Task<List<WordInsight>> InsightsAsync(string text, string translation, string from, string to, CancellationToken ct, Action<TokenUsage>? onUsage = null)
     {
-        var fence = NewFence();
-        var raw = await CompleteAsync(settings.Route(settings.Tier), Prompts.InsightsSystem(from, to, fence),
-            Prompts.FencedUserText(Prompts.UserText(text, translation), fence), 0.6, ct, onUsage);
+        var raw = await CompleteFencedAsync(settings.Tier,
+            fence => Prompts.InsightsSystem(from, to, fence),
+            Prompts.UserText(text, translation), 0.6, ct, onUsage);
         if (Jsons.TryParse(raw) is not { } root) return [];
         var list = new List<WordInsight>();
         foreach (var el in Jsons.Elements(root, "insights"))
@@ -165,10 +167,9 @@ public sealed partial class OpenAiCompatibleProvider(HttpClient http, AppSetting
         string source, string existing, string sourceWord, string currentPhrase, string chosenVariant,
         string from, string to, CancellationToken ct, Action<TokenUsage>? onUsage = null)
     {
-        var fence = NewFence();
-        var raw = await CompleteAsync(settings.Route(settings.Tier),
-            Prompts.ApplyInsightSystem(from, to, fence),
-            Prompts.FencedUserText(Prompts.ApplyInsightUserText(source, existing, sourceWord, currentPhrase, chosenVariant), fence),
+        var raw = await CompleteFencedAsync(settings.Tier,
+            fence => Prompts.ApplyInsightSystem(from, to, fence),
+            Prompts.ApplyInsightUserText(source, existing, sourceWord, currentPhrase, chosenVariant),
             ConfiguredTemperature, ct, onUsage);
         return Jsons.TryGet(raw, "translation") ?? "";
     }
@@ -178,9 +179,9 @@ public sealed partial class OpenAiCompatibleProvider(HttpClient http, AppSetting
     {
         // Latin text has nothing to romanise: skip the round trip entirely
         if (!TextRules.NeedsRomanisation(text) && !TextRules.NeedsRomanisation(translation)) return ("", "");
-        var fence = NewFence();
-        var raw = await CompleteAsync(settings.Route(QualityTier.Basic), Prompts.TransliterationSystem(from, to, fence),
-            Prompts.FencedUserText(Prompts.UserText(text, translation), fence), 0, ct, onUsage);
+        var raw = await CompleteFencedAsync(QualityTier.Basic,
+            fence => Prompts.TransliterationSystem(from, to, fence),
+            Prompts.UserText(text, translation), 0, ct, onUsage);
         if (Jsons.TryParse(raw) is not { } root) return ("", "");
         return (Jsons.Str(root, "source"), Jsons.Str(root, "translation"));
     }
@@ -189,10 +190,9 @@ public sealed partial class OpenAiCompatibleProvider(HttpClient http, AppSetting
     public async Task<string> BackTranslateAsync(
         string source, string translation, string from, string to, CancellationToken ct, Action<TokenUsage>? onUsage = null)
     {
-        var fence = NewFence();
-        var raw = await CompleteAsync(settings.Route(settings.Tier),
-            Prompts.BackTranslateSystem(from, to, fence),
-            Prompts.FencedUserText(Prompts.UserText(source, translation), fence),
+        var raw = await CompleteFencedAsync(settings.Tier,
+            fence => Prompts.BackTranslateSystem(from, to, fence),
+            Prompts.UserText(source, translation),
             ConfiguredTemperature, ct, onUsage);
         var parsed = Jsons.TryGet(raw, "back_translation");
         return TextRules.StripHidden(parsed ?? "");
@@ -203,9 +203,7 @@ public sealed partial class OpenAiCompatibleProvider(HttpClient http, AppSetting
     async IAsyncEnumerable<string> StreamAsync(ProviderRoute route, string system, string user, double temperature,
         [EnumeratorCancellation] CancellationToken ct, Action<TokenUsage>? onUsage = null, Action<bool>? onCut = null)
     {
-        using var req = Request(route, system, user, temperature, stream: true);
-        using var res = await ProviderHttp.SendAsync(http, req, ct);
-        await ProviderHttp.EnsureOk(res, ct);
+        using var res = await SendPayloadAsync(route, system, user, temperature, stream: true, ct);
 
         var finish = "";
         var done = false;
@@ -228,9 +226,7 @@ public sealed partial class OpenAiCompatibleProvider(HttpClient http, AppSetting
     async Task<string> CompleteAsync(ProviderRoute route, string system, string user, double temperature,
         CancellationToken ct, Action<TokenUsage>? onUsage = null)
     {
-        using var req = Request(route, system, user, temperature, stream: false);
-        using var res = await ProviderHttp.SendAsync(http, req, ct);
-        await ProviderHttp.EnsureOk(res, ct);
+        using var res = await SendPayloadAsync(route, system, user, temperature, stream: false, ct);
         var body = await ProviderHttp.ReadTextCappedAsync(res.Content, ProviderHttp.MaxBody, ct);
         JsonDocument doc;
         try { doc = JsonDocument.Parse(body); }
@@ -257,8 +253,7 @@ public sealed partial class OpenAiCompatibleProvider(HttpClient http, AppSetting
                 u.TryGetProperty("completion_tokens", out var c) && c.TryGetInt32(out var completion))
             {
                 // the provider's own bill, when it states one beside the counters
-                double? cost = Jsons.Num(u, "cost") is { } amount && amount >= 0 ? amount : null;
-                onUsage(new TokenUsage(prompt, completion, Estimated: false, ReportedCost: cost));
+                onUsage(new TokenUsage(prompt, completion, Estimated: false, ReportedCost: Jsons.ReportedCost(root)));
             }
             // the estimate covers the system prompt too: it is sent and billed like the user text
             else onUsage?.Invoke(TokenUsage.EstimatedFor(system + "\n" + user, content));
@@ -266,11 +261,9 @@ public sealed partial class OpenAiCompatibleProvider(HttpClient http, AppSetting
         }
     }
 
-    double ConfiguredTemperature => double.IsFinite(settings.Temperature)
-        ? Math.Clamp(settings.Temperature, 0.0, 2.0)
-        : AppSettings.DefaultTemperature;
+    double ConfiguredTemperature => AppSettings.ClampTemperature(settings.Temperature);
 
-    HttpRequestMessage Request(ProviderRoute route, string system, string user, double temperature, bool stream)
+    Task<HttpResponseMessage> SendPayloadAsync(ProviderRoute route, string system, string user, double temperature, bool stream, CancellationToken ct)
     {
         // reasoning models reject a custom temperature, so an effort request leaves it at the provider default
         var wantsEffort = route.Effort.Length > 0;
@@ -289,10 +282,6 @@ public sealed partial class OpenAiCompatibleProvider(HttpClient http, AppSetting
                 new { role = "user", content = user },
             },
         };
-        var req = new HttpRequestMessage(HttpMethod.Post, ProviderUrls.Endpoint(route.BaseUrl));
-        ProviderHttp.WithAuth(req, route.ApiKey);
-        ProviderHttp.WithHeaders(req, settings.CustomHeaders);
-        req.Content = ProviderHttp.JsonContent(payload);
-        return req;
+        return ProviderHttp.PostJsonOkAsync(http, ProviderUrls.Endpoint(route.BaseUrl), payload, route.ApiKey, ct, settings.CustomHeaders);
     }
 }

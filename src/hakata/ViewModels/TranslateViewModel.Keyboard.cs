@@ -4,6 +4,7 @@ using System.Threading.Tasks;
 using Avalonia.Input;
 using Avalonia.Input.Platform;
 using CommunityToolkit.Mvvm.Input;
+using Hakata.Infrastructure;
 
 namespace Hakata.ViewModels;
 
@@ -153,13 +154,7 @@ public partial class TranslateViewModel
             statusSettingsTabBeforeCopy = StatusSettingsTab;
         }
         Status = "Copied";
-        var nextCts = new CancellationTokenSource();
-        var prevCts = Interlocked.Exchange(ref copyStatusCts, nextCts);
-        if (prevCts is not null)
-        {
-            try { prevCts.Cancel(); } catch (ObjectDisposedException) { }
-            prevCts.Dispose();
-        }
+        var nextCts = Cts.Replace(ref copyStatusCts, cancelPrevious: true);
         _ = RestoreStatusAfterCopyAsync(nextCts.Token);
     }
 

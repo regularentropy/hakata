@@ -48,54 +48,23 @@ public static class SseParser
     }
 
     /// <summary>The usage counters of a stream, or null for any line that is not one.</summary>
-    public static TokenUsage? ParseSseUsage(string line)
-    {
-        var data = DataOf(line);
-        if (data.IsEmpty || !data.Span.Contains("\"usage\"", StringComparison.Ordinal)) return null;
-        try
-        {
-            using var doc = JsonDocument.Parse(data);
-            return ExtractUsage(doc.RootElement);
-        }
-        catch (Exception) { return null; } // a malformed usage line (string/float counters, junk) is not fatal
-    }
+    public static TokenUsage? ParseSseUsage(string line) =>
+        TryParseData(line, "\"usage\"", ExtractUsage, fallback: null);
 
     static TokenUsage? ExtractUsage(JsonElement root)
     {
         if (!Jsons.TryProp(root, "usage", out var usage) || usage.ValueKind != JsonValueKind.Object) return null;
-        var prompt = IntOf(usage, "prompt_tokens");
-        var completion = IntOf(usage, "completion_tokens");
+        var prompt = Jsons.Num(usage, "prompt_tokens") is { } p ? (int)p : (int?)null;
+        var completion = Jsons.Num(usage, "completion_tokens") is { } c ? (int)c : (int?)null;
         if (prompt is null && completion is null) return null;
         // some providers bill the stream themselves and say so alongside the counters
-        double? cost = Jsons.Num(usage, "cost") is { } amount && amount >= 0 ? amount : null;
-        return new TokenUsage(prompt ?? 0, completion ?? 0, Estimated: false, ReportedCost: cost);
-    }
-
-    // some providers send the counters as strings ("42") or floats (42.0); both must count, not throw or drop
-    static int? IntOf(JsonElement el, string name)
-    {
-        if (!el.TryGetProperty(name, out var value)) return null;
-        return value.ValueKind switch
-        {
-            JsonValueKind.Number when value.TryGetInt32(out var i) => i,
-            JsonValueKind.Number when value.TryGetDouble(out var d) => (int)d,
-            JsonValueKind.String when double.TryParse(value.GetString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var s) => (int)s,
-            _ => null,
-        };
+        return new TokenUsage(prompt ?? 0, completion ?? 0, Estimated: false, ReportedCost: Jsons.ReportedCost(root));
     }
 
     /// <summary>The finish_reason of one SSE line, or empty when the line carries none.</summary>
-    public static string ParseSseFinish(string line)
-    {
-        var data = DataOf(line);
-        if (data.IsEmpty || !data.Span.Contains("\"finish_reason\"", StringComparison.Ordinal)) return "";
-        try
-        {
-            using var doc = JsonDocument.Parse(data);
-            return TryFirstChoice(doc.RootElement, out var choice) ? Jsons.Str(choice, "finish_reason") : "";
-        }
-        catch (JsonException) { return ""; }
-    }
+    public static string ParseSseFinish(string line) =>
+        TryParseData(line, "\"finish_reason\"",
+            root => TryFirstChoice(root, out var choice) ? Jsons.Str(choice, "finish_reason") : "", fallback: "");
 
     /// <summary>True when the answer was not finished: an exhausted output budget and a dropped
     /// connection look the same from here, and both leave the translation mid-sentence.</summary>
@@ -103,24 +72,29 @@ public static class SseParser
         finish is "length" or "max_tokens" || (!sawDone && finish.Length == 0);
 
     /// <summary>Extracts the text fragment of one SSE line, or null for anything else.</summary>
-    public static string? ParseSseDelta(string line)
+    public static string? ParseSseDelta(string line) =>
+        TryParseData(line, null,
+            root => TryFirstChoice(root, out var choice) ? ExtractDelta(choice) : null, fallback: null);
+
+    static T TryParseData<T>(string line, string? requiredToken, Func<JsonElement, T> extract, T fallback)
     {
         var data = DataOf(line);
-        if (data.IsEmpty) return null;
+        if (data.IsEmpty) return fallback;
+        if (requiredToken is not null && !data.Span.Contains(requiredToken, StringComparison.Ordinal)) return fallback;
         try
         {
             using var doc = JsonDocument.Parse(data);
-            return TryFirstChoice(doc.RootElement, out var choice) ? ExtractDelta(choice) : null;
+            return extract(doc.RootElement);
         }
-        catch (JsonException) { return null; } // partial/keepalive lines are not fatal
+        catch (Exception) { return fallback; }
     }
 
     static string? ExtractDelta(JsonElement choice)
     {
         // TryProp only guards the parent: a scalar delta/message would make TryGetProperty throw (#0052)
-        if (Jsons.TryProp(choice, "delta", out var delta) && delta.ValueKind == JsonValueKind.Object && delta.TryGetProperty("content", out var c) && c.ValueKind == JsonValueKind.String)
+        if (Jsons.TryProp(choice, "delta", out var delta) && Jsons.TryProp(delta, "content", out var c) && c.ValueKind == JsonValueKind.String)
             return c.GetString();
-        if (Jsons.TryProp(choice, "message", out var msg) && msg.ValueKind == JsonValueKind.Object && msg.TryGetProperty("content", out var m) && m.ValueKind == JsonValueKind.String)
+        if (Jsons.TryProp(choice, "message", out var msg) && Jsons.TryProp(msg, "content", out var m) && m.ValueKind == JsonValueKind.String)
             return m.GetString();
         return null;
     }

@@ -45,9 +45,9 @@ public static class Prompts
             case Style.Creative: rules.Add("Prefer a vivid rendering that keeps the author's voice."); break;
         }
         if (o.SpeakerGender is Gender.Male or Gender.Female)
-            rules.Add($"The speaker is {o.SpeakerGender.Token()}; mark grammatical gender where the target language needs it.");
+            rules.Add(GenderRule("speaker", o.SpeakerGender));
         if (o.AddresseeGender is Gender.Male or Gender.Female)
-            rules.Add($"The addressee is {o.AddresseeGender.Token()}; mark grammatical gender where the target language needs it.");
+            rules.Add(GenderRule("addressee", o.AddresseeGender));
         if (!string.IsNullOrWhiteSpace(o.ActiveContext))
             rules.Add("Context to respect, never to translate or mention: " + o.ActiveContext.Trim());
         if (FormatGlossaryRules(from, to, o.Glossary) is { } glossaryRules)
@@ -147,8 +147,11 @@ public static class Prompts
     public static string UserText(string source, string? existing = null) =>
         existing is null ? source : $"SOURCE:\n{source}\n\nEXISTING TRANSLATION:\n{existing}";
 
+    static string GenderRule(string role, Gender gender) =>
+        $"The {role} is {gender.Token()}; mark grammatical gender where the target language needs it.";
+
     public static string ApplyInsightUserText(string source, string existing, string sourceWord, string currentPhrase, string chosenVariant) =>
-        $"SOURCE:\n{source}\n\nEXISTING TRANSLATION:\n{existing}\n\nSOURCE PHRASE:\n{sourceWord}" +
+        $"{UserText(source, existing)}\n\nSOURCE PHRASE:\n{sourceWord}" +
         (currentPhrase.Length > 0 ? $"\n\nCURRENTLY RENDERED AS:\n{currentPhrase}" : "") +
         $"\n\nCHOSEN VARIANT:\n{chosenVariant}";
 

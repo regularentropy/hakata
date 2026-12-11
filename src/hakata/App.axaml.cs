@@ -65,9 +65,7 @@ public partial class App : Application
                     desktop.Shutdown();
                     return;
                 }
-                AppSettings.DirOverride = newDir;
-                Program.CrashLogPath = Path.Combine(newDir, "crash.log");
-                await SetActivePointerAsync(Profiles.BaseDir, picked!);
+                await ActivateProfileDirAsync(Profiles.BaseDir, picked!, newDir);
                 Environment.SetEnvironmentVariable("HAKATA_NO_PICKER", "1"); // the picker already ran
                 desktop.ShutdownMode = ShutdownMode.OnMainWindowClose;
             }
@@ -95,9 +93,7 @@ public partial class App : Application
                     {
                         // switch in-process: no services or main window exist yet, so there is nothing to
                         // tear down and no second process to wait for — continue below with the new profile
-                        AppSettings.DirOverride = newDir;
-                        Program.CrashLogPath = Path.Combine(newDir, "crash.log");
-                        await SetActivePointerAsync(Profiles.BaseDir, chosen);
+                        await ActivateProfileDirAsync(Profiles.BaseDir, chosen, newDir);
                     }
                     else if (newDir is not null)
                     {
@@ -110,7 +106,7 @@ public partial class App : Application
             {
                 var profiles = Profiles.List(Profiles.BaseDir);
                 var currentName = Profiles.ActiveNameForDir(Profiles.BaseDir, AppSettings.Dir);
-                var canSwitch = string.IsNullOrEmpty(Environment.GetEnvironmentVariable("HAKATA_HOME")) && profiles.Count >= 2;
+                var canSwitch = string.IsNullOrEmpty(Environment.GetEnvironmentVariable(AppSettings.HomeEnvVar)) && profiles.Count >= 2;
                 var unlock = await PasswordWindow.PromptProfileUnlockAsync(null, AppSettings.Dir, currentName, canSwitch, allowResetProfile: !canSwitch);
                 if (unlock.Dek is { } dek)
                 {
@@ -137,9 +133,7 @@ public partial class App : Application
                 if (newDir is null || Profiles.SameDir(newDir, AppSettings.Dir)) continue;
                 if (Program.Guard.TrySwitch(newDir))
                 {
-                    AppSettings.DirOverride = newDir;
-                    Program.CrashLogPath = Path.Combine(newDir, "crash.log");
-                    await SetActivePointerAsync(Profiles.BaseDir, chosen);
+                    await ActivateProfileDirAsync(Profiles.BaseDir, chosen, newDir);
                 }
                 else
                 {
@@ -148,16 +142,11 @@ public partial class App : Application
                     return;
                 }
             }
-            services = AppServices.Create(profileDek);
-            var history = services.GetRequiredService<History>();
-            if (history.NeedsPassword)
+            services = await CreateServicesAndUnlockAsync(null, profileDek);
+            if (services is null)
             {
-                // fallback unlock if key state changed between check and load
-                if (await PasswordWindow.PromptUnlockAsync(null, history.LoadWithPassword) is null)
-                {
-                    desktop.Shutdown();
-                    return;
-                }
+                desktop.Shutdown();
+                return;
             }
             var mainWindow = services.GetRequiredService<MainWindow>();
             desktop.MainWindow = mainWindow;
@@ -253,13 +242,8 @@ public partial class App : Application
                         throw new OperationCanceledException("unlock cancelled"); // roll back to the old profile
                     targetDek = unlock.Dek;
                 }
-                newServices = AppServices.Create(targetDek);
-                var history = newServices.GetRequiredService<History>();
-                if (history.NeedsPassword)
-                {
-                    if (await PasswordWindow.PromptUnlockAsync(oldWindow, history.LoadWithPassword) is null)
-                        throw new OperationCanceledException("unlock cancelled"); // roll back to the old profile
-                }
+                newServices = await CreateServicesAndUnlockAsync(oldWindow, targetDek)
+                    ?? throw new OperationCanceledException("unlock cancelled"); // roll back to the old profile
                 // build and show the new window before committing: everything up to here is still reversible
                 newWindow = newServices.GetRequiredService<MainWindow>();
                 // assign MainWindow before closing the old window: with OnMainWindowClose, closing the
@@ -319,7 +303,7 @@ public partial class App : Application
                 catch (Exception) { /* the swap is committed: a stuck old graph cannot undo it */ }
                 oldServices.Dispose();
             }
-            Program.CrashLogPath = Path.Combine(newDir, "crash.log"); // the swap is committed: crashes belong to the new profile
+            Program.CrashLogPath = Path.Combine(newDir, Program.CrashLogFileName); // the swap is committed: crashes belong to the new profile
             // the swap is committed, so a pointer failure must not report a failed switch — but the next
             // plain launch would open the old profile; retry, then note it in the launch dir's crash log
             await SetActivePointerAsync(baseDir, name);
@@ -329,6 +313,25 @@ public partial class App : Application
         {
             switching = false;
         }
+    }
+
+    static async Task ActivateProfileDirAsync(string baseDir, string name, string dir)
+    {
+        AppSettings.DirOverride = dir;
+        Program.CrashLogPath = Path.Combine(dir, Program.CrashLogFileName);
+        await SetActivePointerAsync(baseDir, name);
+    }
+
+    static async Task<ServiceProvider?> CreateServicesAndUnlockAsync(Window? owner, byte[]? dek)
+    {
+        var sp = AppServices.Create(dek);
+        var history = sp.GetRequiredService<History>();
+        if (history.NeedsPassword && await PasswordWindow.PromptUnlockAsync(owner, history.LoadWithPassword) is null)
+        {
+            sp.Dispose();
+            return null;
+        }
+        return sp;
     }
 
     /// <summary>Updates the active-profile pointer with a short retry, and logs a note when it still
@@ -344,7 +347,7 @@ public partial class App : Application
             {
                 if (i >= 2)
                 {
-                    var log = Program.CrashLogPath is { Length: > 0 } p ? p : Path.Combine(AppSettings.Dir, "crash.log");
+                    var log = Program.ResolveCrashLogPath();
                     Program.LogNote(log, $"active-profile pointer not updated to '{name}': {ex.Message}");
                     break;
                 }

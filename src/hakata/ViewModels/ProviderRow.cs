@@ -86,14 +86,8 @@ public sealed partial class ProviderRow : Observable
     /// so recomputing it per access made typing lag on large catalogs.</summary>
     public IReadOnlyList<string> AllChatIds => allChatIds ??= BuildAllChatIds();
 
-    IReadOnlyList<string> BuildAllChatIds()
-    {
-        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var ids = new List<string>(Models.Count);
-        foreach (var id in Models) if (seen.Add(id)) ids.Add(id);
-        foreach (var id in ParseIds(ExtraModels.Select(r => r.Id))) if (seen.Add(id)) ids.Add(id);
-        return ids;
-    }
+    IReadOnlyList<string> BuildAllChatIds() =>
+        ParseIds(Models.Concat(ExtraModels.Select(r => r.Id)));
 
     /// <summary>Trims, drops empties and dedupes the given ids, keeping order.</summary>
     internal static List<string> ParseIds(IEnumerable<string?>? ids)

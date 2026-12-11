@@ -82,12 +82,36 @@ internal static class HistoryCrypto
     /// machine on Windows, or a corrupt file).</summary>
     public sealed record KeyRead(KeyKind Kind, byte[]? Dek);
 
-    public static bool IsPasswordHeader(string text) => text.StartsWith("pwd:v1:", StringComparison.Ordinal);
+    const string PasswordHeaderScheme = "pwd";
+    const string PasswordHeaderVersion = "v1";
+    const string PasswordHeaderPrefix = PasswordHeaderScheme + ":" + PasswordHeaderVersion + ":";
+
+    public static bool IsPasswordHeader(string text) => text.StartsWith(PasswordHeaderPrefix, StringComparison.Ordinal);
 
     /// <summary>True when the key file in <paramref name="dir"/> is password-wrapped. The key file is a
     /// small header; a huge one is refused before it is read (treated as unreadable, i.e. not a password file).</summary>
     public static bool IsPasswordKeyFile(string dir, string fileName = "history.key") =>
         ReadKey(dir, fileName).Kind == KeyKind.Password;
+
+    /// <summary>Exception-safe check for whether <paramref name="dir"/> has a password-wrapped key file.</summary>
+    internal static bool IsPasswordProtected(string dir, string fileName = "history.key")
+    {
+        try { return IsPasswordKeyFile(dir, fileName); }
+        catch { return false; }
+    }
+
+    internal static byte[]? TryUnwrapPasswordFile(string dir, string password, string fileName = "history.key")
+    {
+        try
+        {
+            var header = StoreFile.ReadAllTextCapped(KeyPath(dir, fileName), StoreFile.MaxStoreBytes);
+            return UnwrapPassword(header, password);
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
 
     public static KeyRead ReadKey(string dir, string fileName = "history.key")
     {
@@ -178,7 +202,7 @@ internal static class HistoryCrypto
         var wrapped = new byte[dek.Length];
         using (var gcm = new AesGcm(kek, TagSize)) gcm.Encrypt(nonce, dek, wrapped, tag);
         return string.Join(':',
-            "pwd", "v1", Convert.ToBase64String(salt), Pbkdf2Iterations.ToString(),
+            PasswordHeaderScheme, PasswordHeaderVersion, Convert.ToBase64String(salt), Pbkdf2Iterations.ToString(),
             Convert.ToBase64String(nonce), Convert.ToBase64String(tag), Convert.ToBase64String(wrapped));
     }
 

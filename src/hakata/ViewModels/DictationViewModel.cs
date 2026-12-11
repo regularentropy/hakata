@@ -121,10 +121,7 @@ public sealed partial class DictationViewModel : Observable, IDisposable
             return;
         }
 
-        var nextCts = new CancellationTokenSource();
-        var oldCts = Interlocked.Exchange(ref cts, nextCts);
-        oldCts?.Dispose();
-        var ct = nextCts.Token;
+        var ct = Cts.Replace(ref cts).Token;
         try
         {
             IsTranscribing = true;
@@ -147,18 +144,14 @@ public sealed partial class DictationViewModel : Observable, IDisposable
         catch (HttpRequestException ex) when (ex.StatusCode == HttpStatusCode.NotFound)
         {
             // the provider answered: it just has no transcription route there, so name it and point at the fix
-            status($"No transcription endpoint at {RequestUrl()} — set one under Settings → Speech to text.");
-            setError(true);
-            statusDetail?.Invoke(ex.Message);
-            settingsTab?.Invoke(ProviderErrors.SpeechTab);
+            ReportError($"No transcription endpoint at {RequestUrl()} — set one under Settings → Speech to text.",
+                ex, ProviderErrors.SpeechTab);
         }
         catch (Exception ex)
         {
             // a status line that names the fix; the raw provider detail stays on the tooltip
-            status(ProviderErrors.StatusMessage(ex, "Transcription", RequestUrl()));
-            setError(true);
-            statusDetail?.Invoke(ex.Message);
-            settingsTab?.Invoke(ProviderErrors.SettingsTabFor(ex));
+            ReportError(ProviderErrors.StatusMessage(ex, "Transcription", RequestUrl()),
+                ex, ProviderErrors.SettingsTabFor(ex));
         }
         finally
         {
@@ -182,17 +175,16 @@ public sealed partial class DictationViewModel : Observable, IDisposable
         status("Recording discarded");
     }
 
-    /// <summary>Drops an upload already in flight, so its transcript cannot land after the box was cleared.</summary>
-    public void Cancel()
+    void ReportError(string message, Exception ex, int? tab)
     {
-        try { cts?.Cancel(); } catch (ObjectDisposedException) { }
+        status(message);
+        setError(true);
+        statusDetail?.Invoke(ex.Message);
+        settingsTab?.Invoke(tab);
     }
 
-    public void Dispose()
-    {
-        var prev = Interlocked.Exchange(ref cts, null);
-        if (prev is null) return;
-        try { prev.Cancel(); } catch (ObjectDisposedException) { }
-        prev.Dispose();
-    }
+    /// <summary>Drops an upload already in flight, so its transcript cannot land after the box was cleared.</summary>
+    public void Cancel() => Cts.SafeCancel(cts);
+
+    public void Dispose() => Cts.CancelAndDispose(ref cts);
 }

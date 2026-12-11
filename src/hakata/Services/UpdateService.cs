@@ -3,6 +3,7 @@ using System.Net.Http;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using Hakata.Infrastructure;
 
 namespace Hakata.Services;
 
@@ -52,30 +53,17 @@ internal sealed class UpdateService : IUpdateService
         var json = await SendGitHubGetAsync(metadata.APILink, throwOnErrorStatus: true, cts.Token).ConfigureAwait(false);
         if (json is null) return null;
 
-        JsonDocument doc;
-        try { doc = JsonDocument.Parse(json); }
-        catch (JsonException) { return null; } // a non-JSON feed claims no update instead of failing the check
-        using (doc)
-        {
-            if (doc.RootElement.ValueKind != JsonValueKind.Object) return null;
-            // a non-release JSON (no tag_name) claims no update instead of throwing KeyNotFoundException
-            if (!doc.RootElement.TryGetProperty("tag_name", out var tagEl) || tagEl.ValueKind != JsonValueKind.String)
-                return null;
-            var tag = tagEl.GetString()?.Trim() ?? "";
-            var version = TagVersion(tag);
-            // an unreadable tag claims no update instead of failing the whole check
-            if (version is null || metadata.Version >= version) return null;
-
-            return new UpdateResponse(
-                tag.TrimStart('v', 'V'),
-                ReadString(doc.RootElement, "html_url"),
-                ReadString(doc.RootElement, "body"));
-        }
+        if (!TryParseRelease(json, out var rawTag, out var releaseUrl, out var releaseNotes) || rawTag.Length == 0)
+            return null;
+        var parsedVersion = TagVersion(rawTag);
+        // an unreadable tag claims no update instead of failing the whole check
+        if (parsedVersion is null || metadata.Version >= parsedVersion) return null;
+        return new UpdateResponse(TrimTagPrefix(rawTag), releaseUrl, releaseNotes);
     }
 
     async Task<(string Tag, string Url, string Notes)> FetchReleaseMetadataAsync(string version, CancellationToken ct)
     {
-        var fallbackTag = version.TrimStart('v', 'V');
+        var fallbackTag = TrimTagPrefix(version);
         var fallbackUrl = metadata.ReleaseByTagLink($"v{fallbackTag}");
         if (metadata.APILink.Length == 0) return (fallbackTag, fallbackUrl, "");
 
@@ -85,14 +73,8 @@ internal sealed class UpdateService : IUpdateService
             {
                 var json = await SendGitHubGetAsync(metadata.ReleaseApiLink(candidate), throwOnErrorStatus: false, ct)
                     .ConfigureAwait(false);
-                if (json is null) continue;
-
-                using var doc = JsonDocument.Parse(json);
-                if (doc.RootElement.ValueKind != JsonValueKind.Object) continue;
-
-                var tag = ReadString(doc.RootElement, "tag_name").Trim().TrimStart('v', 'V');
-                var url = ReadString(doc.RootElement, "html_url");
-                var notes = ReadString(doc.RootElement, "body");
+                if (json is null || !TryParseRelease(json, out var rawTag, out var url, out var notes)) continue;
+                var tag = TrimTagPrefix(rawTag);
                 return (
                     tag.Length > 0 ? tag : fallbackTag,
                     url.Length > 0 ? url : metadata.ReleaseByTagLink(candidate),
@@ -129,15 +111,22 @@ internal sealed class UpdateService : IUpdateService
         return await ProviderHttp.ReadTextCappedAsync(response.Content, 256_000, ct).ConfigureAwait(false);
     }
 
-    static string ReadString(JsonElement element, string property) =>
-        element.TryGetProperty(property, out var value) && value.ValueKind == JsonValueKind.String
-            ? value.GetString() ?? ""
-            : "";
+    static bool TryParseRelease(string json, out string tag, out string url, out string notes)
+    {
+        tag = url = notes = "";
+        if (Jsons.TryParse(json) is not { ValueKind: JsonValueKind.Object } root) return false;
+        tag = Jsons.Str(root, "tag_name").Trim();
+        url = Jsons.Str(root, "html_url");
+        notes = Jsons.Str(root, "body");
+        return true;
+    }
+
+    static string TrimTagPrefix(string tag) => tag.TrimStart('v', 'V');
 
     /// <summary>"v1.2.3" or "1.2.3-rc1": only the leading numbers compare, a suffix never throws.</summary>
     static Version? TagVersion(string tag)
     {
-        var text = tag.TrimStart('v', 'V');
+        var text = TrimTagPrefix(tag);
         var end = 0;
         while (end < text.Length && (char.IsDigit(text[end]) || text[end] == '.')) end++;
         return Version.TryParse(text[..end].TrimEnd('.'), out var version) ? version : null;

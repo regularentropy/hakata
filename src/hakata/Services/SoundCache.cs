@@ -57,8 +57,7 @@ public sealed class SoundCache(string folder)
     {
         try
         {
-            Directory.CreateDirectory(folder);
-            StoreFile.RestrictDir(folder); // clips are private; an env-mode dir may exist wider (S1.8)
+            StoreFile.EnsurePrivateDir(folder); // clips are private; an env-mode dir may exist wider (S1.8)
             var k = HistoryCrypto.LoadOrCreateKey(folder, "cache.key");
             if (k is null) return; // a locked key cannot encrypt: the write is a miss, not an error
             var mimeBytes = Encoding.UTF8.GetBytes(mimeType);

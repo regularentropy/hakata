@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Collections.Specialized;
 using System.ComponentModel;
+using System.Linq;
 using CommunityToolkit.Mvvm.ComponentModel;
 
 namespace Hakata.Infrastructure;
@@ -40,6 +41,42 @@ public static class CollectionSync
             else if (i < collection.Count) collection.Move(at, i);
         }
         while (collection.Count > wanted.Count) collection.RemoveAt(collection.Count - 1);
+    }
+
+    /// <summary>Replaces <paramref name="target"/> only when its sequence differs from <paramref name="wanted"/>.</summary>
+    public static void ReplaceIfChanged<T>(ObservableCollection<T> target, IReadOnlyList<T> wanted)
+    {
+        if (target.SequenceEqual(wanted)) return;
+        if (target is BatchObservableCollection<T> batch)
+        {
+            batch.ReplaceAll(wanted);
+            return;
+        }
+        target.Clear();
+        foreach (var item in wanted) target.Add(item);
+    }
+
+    public static bool CanMove<T>(IList<T> items, T? item, int delta)
+    {
+        if (item is null) return false;
+        var index = items.IndexOf(item);
+        return index >= 0 && (uint)(index + delta) < (uint)items.Count;
+    }
+
+    /// <summary>Moves <paramref name="item"/> by <paramref name="delta"/> in both <paramref name="items"/> and <paramref name="backing"/>.</summary>
+    public static bool MoveItem<T>(ObservableCollection<T> items, IList<T> backing, T? item, int delta)
+    {
+        if (item is null) return false;
+        var index = items.IndexOf(item);
+        var next = index + delta;
+        if (index < 0 || next < 0 || next >= items.Count) return false;
+        items.Move(index, next);
+        if ((uint)index < (uint)backing.Count && (uint)next < (uint)backing.Count)
+        {
+            backing.RemoveAt(index);
+            backing.Insert(next, item);
+        }
+        return true;
     }
 }
 

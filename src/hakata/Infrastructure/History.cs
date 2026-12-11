@@ -15,13 +15,16 @@ public sealed class HistoryDbContext(string connectionString) : DbContext
 {
     public DbSet<HistoryEntry> Entries => Set<HistoryEntry>();
 
-    protected override void OnConfiguring(DbContextOptionsBuilder options) =>
+    internal static string ConnectionString(string dataSource) =>
         // the builder, not interpolation: a value carrying ";" must stay one keyword's value
-        options.UseSqlite(new SqliteConnectionStringBuilder
+        new SqliteConnectionStringBuilder
         {
-            DataSource = connectionString,
+            DataSource = dataSource,
             Pooling = false,
-        }.ToString());
+        }.ToString();
+
+    protected override void OnConfiguring(DbContextOptionsBuilder options) =>
+        options.UseSqlite(ConnectionString(connectionString));
 
     // The entry model carries no ordering field; the store needs one, so it lives as a shadow column.
     protected override void OnModelCreating(ModelBuilder model) =>
@@ -57,7 +60,7 @@ public sealed class History : IDisposable
     {
         this.dir = dir ?? AppSettings.Dir;
         memoryUri = $"file:hakata-history-{Guid.NewGuid():n}?mode=memory&cache=shared";
-        anchor = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = memoryUri, Pooling = false }.ToString());
+        anchor = new SqliteConnection(HistoryDbContext.ConnectionString(memoryUri));
         anchor.Open();
         using var db = Open();
         db.Database.EnsureCreated();
@@ -159,11 +162,7 @@ public sealed class History : IDisposable
         lock (gate)
         {
             if (disposed || !KeyFileIsPassword()) return false;
-            string header;
-            // the key file is a small wrap header; a huge one is refused before it is read
-            try { header = StoreFile.ReadAllTextCapped(HistoryCrypto.KeyPath(dir), StoreFile.MaxStoreBytes); }
-            catch (Exception) { return false; } // the key file vanished between the check and the read
-            var dek = HistoryCrypto.UnwrapPassword(header, password);
+            var dek = HistoryCrypto.TryUnwrapPasswordFile(dir, password);
             if (dek is null) return false;
             dataKey = dek;
             NeedsPassword = false;
@@ -233,16 +232,7 @@ public sealed class History : IDisposable
                 EnsureColumns(db);
                 loaded = [.. db.Entries.OrderBy(e => EF.Property<int>(e, "Position"))];
             }
-            using (var db = Open())
-            {
-                db.Entries.ExecuteDelete();
-                for (var i = 0; i < loaded.Count; i++)
-                {
-                    db.Add(loaded[i]);
-                    db.Entry(loaded[i]).Property("Position").CurrentValue = i;
-                }
-                db.SaveChanges();
-            }
+            using (var db = Open()) ReplaceEntries(db, loaded);
             Entries = loaded;
             writable = true;
         }
@@ -250,6 +240,17 @@ public sealed class History : IDisposable
         {
             StoreFile.DeleteQuietly(tmp);
         }
+    }
+
+    static void ReplaceEntries(HistoryDbContext db, IReadOnlyList<HistoryEntry> entries)
+    {
+        db.Entries.ExecuteDelete();
+        for (var i = 0; i < entries.Count; i++)
+        {
+            db.Add(entries[i]);
+            db.Entry(entries[i]).Property("Position").CurrentValue = i;
+        }
+        db.SaveChanges();
     }
 
     static void EnsureColumns(HistoryDbContext db)
@@ -376,17 +377,11 @@ public sealed class History : IDisposable
             using (var db = Open())
             {
                 using var tx = db.Database.BeginTransaction();
-                db.Entries.ExecuteDelete();
-                for (var i = 0; i < Entries.Count; i++)
-                {
-                    db.Add(Entries[i]);
-                    db.Entry(Entries[i]).Property("Position").CurrentValue = i;
-                }
-                db.SaveChanges();
+                ReplaceEntries(db, Entries);
                 tx.Commit();
             }
             // serialize the in-memory database (VACUUM INTO copies it out whole)
-            using (var raw = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = memoryUri, Pooling = false }.ToString()))
+            using (var raw = new SqliteConnection(HistoryDbContext.ConnectionString(memoryUri)))
             {
                 raw.Open();
                 using var vacuum = raw.CreateCommand();
@@ -409,7 +404,7 @@ public sealed class History : IDisposable
             var check = HistoryCrypto.Decrypt(key, enc);
             StoreFile.WriteRestrictedBytes(tmpCheck, check);
             long count;
-            using (var raw = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = tmpCheck, Pooling = false }.ToString()))
+            using (var raw = new SqliteConnection(HistoryDbContext.ConnectionString(tmpCheck)))
             {
                 raw.Open();
                 using var cmd = raw.CreateCommand();

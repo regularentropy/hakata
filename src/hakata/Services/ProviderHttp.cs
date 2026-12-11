@@ -103,6 +103,23 @@ internal static class ProviderHttp
         return await SendAsync(http, req, ct);
     }
 
+    /// <summary>POSTs JSON with auth/headers and verifies a success status, disposing the response on failure.</summary>
+    internal static async Task<HttpResponseMessage> PostJsonOkAsync(HttpClient http, string url, object payload, string? apiKey, CancellationToken ct,
+        IReadOnlyList<CustomHeader>? headers = null)
+    {
+        var res = await PostAsync(http, url, JsonContent(payload), apiKey, ct, headers);
+        try
+        {
+            await EnsureOk(res, ct);
+            return res;
+        }
+        catch
+        {
+            res.Dispose();
+            throw;
+        }
+    }
+
     /// <summary>A GET whose body is read as capped text: the shared catalog fetch (auth, status check included).</summary>
     internal static async Task<string> GetTextAsync(HttpClient http, string url, string? apiKey, CancellationToken ct,
         IReadOnlyList<CustomHeader>? headers = null)

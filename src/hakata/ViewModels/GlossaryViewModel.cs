@@ -114,17 +114,8 @@ public sealed partial class GlossaryViewModel : Observable, IDisposable
     [RelayCommand(CanExecute = nameof(CanAddEntry))]
     void AddEntry()
     {
-        var kind = DraftKindIndex == 1 ? GlossaryRuleKind.DoNotTranslate : GlossaryRuleKind.TranslateAs;
-        var entry = new GlossaryEntry
-        {
-            Source = DraftSource.Trim(),
-            Target = kind == GlossaryRuleKind.DoNotTranslate ? "" : DraftTarget.Trim(),
-            Kind = kind,
-            From = DraftFrom?.Iso ?? "",
-            To = DraftTo?.Iso ?? "",
-            CaseSensitive = DraftCaseSensitive,
-            Enabled = true,
-        };
+        var entry = new GlossaryEntry { Enabled = true };
+        ApplyDraft(entry);
         entry.PropertyChanged += OnEntryPropertyChanged;
         settings.Options.Glossary.Add(entry);
         Items.Add(entry);
@@ -140,6 +131,13 @@ public sealed partial class GlossaryViewModel : Observable, IDisposable
     void UpdateEntry()
     {
         if (SelectedEntry is not { } entry) return;
+        ApplyDraft(entry);
+        DeleteArmed = false;
+        TrySave();
+    }
+
+    void ApplyDraft(GlossaryEntry entry)
+    {
         var kind = DraftKindIndex == 1 ? GlossaryRuleKind.DoNotTranslate : GlossaryRuleKind.TranslateAs;
         entry.Source = DraftSource.Trim();
         entry.Target = kind == GlossaryRuleKind.DoNotTranslate ? "" : DraftTarget.Trim();
@@ -147,8 +145,6 @@ public sealed partial class GlossaryViewModel : Observable, IDisposable
         entry.From = DraftFrom?.Iso ?? "";
         entry.To = DraftTo?.Iso ?? "";
         entry.CaseSensitive = DraftCaseSensitive;
-        DeleteArmed = false;
-        TrySave();
     }
 
     [RelayCommand(CanExecute = nameof(HasEntry))]
@@ -168,17 +164,9 @@ public sealed partial class GlossaryViewModel : Observable, IDisposable
         TrySave();
     }
 
-    bool CanMoveUp => SelectedEntry is { } up && Items.IndexOf(up) > 0;
+    bool CanMoveUp => CollectionSync.CanMove(Items, SelectedEntry, -1);
 
-    bool CanMoveDown
-    {
-        get
-        {
-            if (SelectedEntry is not { } down) return false;
-            var i = Items.IndexOf(down);
-            return i >= 0 && i < Items.Count - 1;
-        }
-    }
+    bool CanMoveDown => CollectionSync.CanMove(Items, SelectedEntry, 1);
 
     [RelayCommand(CanExecute = nameof(CanMoveUp))]
     void MoveUp() => Move(-1);
@@ -189,12 +177,7 @@ public sealed partial class GlossaryViewModel : Observable, IDisposable
     void Move(int delta)
     {
         if (SelectedEntry is not { } entry) return;
-        var from = settings.Options.Glossary.IndexOf(entry);
-        var to = from + delta;
-        if (from < 0 || to < 0 || to >= settings.Options.Glossary.Count) return;
-        settings.Options.Glossary.RemoveAt(from);
-        settings.Options.Glossary.Insert(to, entry);
-        Items.Move(from, to);
+        if (!CollectionSync.MoveItem(Items, settings.Options.Glossary, entry, delta)) return;
         SelectedEntry = entry;
         MoveUpCommand.NotifyCanExecuteChanged();
         MoveDownCommand.NotifyCanExecuteChanged();

@@ -148,8 +148,7 @@ public sealed class SettingsService
                 Entries = entries,
             };
             var json = JsonSerializer.SerializeToUtf8Bytes(payload, AppJson.Options);
-            StoreFile.WriteAtomic(cachePath, tmp => StoreFile.WriteRestrictedBytes(tmp, json));
-            StoreFile.RestrictFile(cachePath);
+            StoreFile.WriteAtomicRestrictedBytes(cachePath, json);
         }
         catch (Exception)
         {
@@ -187,11 +186,7 @@ public sealed class SettingsService
         // planted settings.json from it (Program.Main refuses such a root at startup; this guards
         // every direct load) — defaults plus a notice, and nothing is ever written back
         if (StoreFile.DirNotWritableByCurrentUser(AppSettings.Dir))
-            return new AppSettings
-            {
-                PersistenceDisabled = true,
-                RecoveryNotice = $"the data directory {AppSettings.Dir} is not writable by this user (owned by someone else?); using defaults, changes are not saved",
-            };
+            return Transient($"the data directory {AppSettings.Dir} is not writable by this user (owned by someone else?); using defaults, changes are not saved");
         if (!File.Exists(AppSettings.FilePath)) return FreshInstall();
         try
         {
@@ -202,18 +197,15 @@ public sealed class SettingsService
                 ? new HistoryCrypto.KeyRead(HistoryCrypto.KeyKind.Machine, dek)
                 : HistoryCrypto.ReadKey(AppSettings.Dir);
 
-            if (HistoryCrypto.IsEncrypted(bytes))
+            var isEncrypted = HistoryCrypto.IsEncrypted(bytes);
+            if (isEncrypted)
             {
                 var key = dek ?? (keyRead.Kind == HistoryCrypto.KeyKind.Machine ? keyRead.Dek : null);
                 if (key is null)
                 {
-                    return new AppSettings
-                    {
-                        PersistenceDisabled = true,
-                        RecoveryNotice = keyRead.Kind == HistoryCrypto.KeyKind.Password
-                            ? "settings.json is password-protected — unlock the profile to load it"
-                            : "settings.json is encrypted but history.key could not be read (another user or machine); changes are not saved this run",
-                    };
+                    return Transient(keyRead.Kind == HistoryCrypto.KeyKind.Password
+                        ? "settings.json is password-protected — unlock the profile to load it"
+                        : "settings.json is encrypted but history.key could not be read (another user or machine); changes are not saved this run");
                 }
                 try
                 {
@@ -221,22 +213,16 @@ public sealed class SettingsService
                 }
                 catch (CryptographicException)
                 {
-                    return new AppSettings
-                    {
-                        PersistenceDisabled = true,
-                        RecoveryNotice = "settings.json does not match history.key (replaced key file or moved store); changes are not saved this run",
-                    };
+                    return Transient("settings.json does not match history.key (replaced key file or moved store); changes are not saved this run");
                 }
-                var encryptedSettings = JsonSerializer.Deserialize<AppSettings>(bytes, AppJson.Options) ?? Corrupt();
-                Normalize(encryptedSettings);
-                StoreFile.RestrictFile(AppSettings.FilePath);
-                return encryptedSettings;
             }
 
-            // legacy plaintext settings.json: load seamlessly and migrate in-place to encrypted storage
             var settings = JsonSerializer.Deserialize<AppSettings>(bytes, AppJson.Options) ?? Corrupt();
             Normalize(settings);
             StoreFile.RestrictFile(AppSettings.FilePath);
+            if (isEncrypted) return settings;
+
+            // legacy plaintext settings.json: load seamlessly and migrate in-place to encrypted storage
             if (!settings.PersistenceDisabled)
             {
                 try
@@ -337,8 +323,7 @@ public sealed class SettingsService
         settings.SoundPricePerMChars = SanitizePrice(settings.SoundPricePerMChars);
         settings.SoundCacheEntries = Math.Max(0, settings.SoundCacheEntries);
         settings.TransliterationMaxChars = Math.Max(0, settings.TransliterationMaxChars);
-        if (!double.IsFinite(settings.Temperature)) settings.Temperature = AppSettings.DefaultTemperature;
-        settings.Temperature = Math.Clamp(settings.Temperature, 0.0, 2.0);
+        settings.Temperature = AppSettings.ClampTemperature(settings.Temperature);
         settings.MaxTokens = Math.Max(0, settings.MaxTokens);
         settings.ProxyUrl = settings.ProxyUrl?.Trim() ?? "";
         settings.CustomHeaders ??= [];
@@ -350,8 +335,8 @@ public sealed class SettingsService
         }
         if (!double.IsFinite(settings.SidebarWidth)) settings.SidebarWidth = AppSettings.DefaultSidebarWidth;
         settings.SidebarWidth = Math.Clamp(settings.SidebarWidth, AppSettings.MinSidebarWidth, AppSettings.MaxSidebarWidth);
-        if (!double.IsFinite(settings.WindowWidth) || settings.WindowWidth <= 0) settings.WindowWidth = 1040;
-        if (!double.IsFinite(settings.WindowHeight) || settings.WindowHeight <= 0) settings.WindowHeight = 700;
+        if (!double.IsFinite(settings.WindowWidth) || settings.WindowWidth <= 0) settings.WindowWidth = AppSettings.DefaultWindowWidth;
+        if (!double.IsFinite(settings.WindowHeight) || settings.WindowHeight <= 0) settings.WindowHeight = AppSettings.DefaultWindowHeight;
         settings.SettingsTab = Math.Clamp(settings.SettingsTab, 0, AppSettings.SettingsTabCount - 1);
     }
 
@@ -414,21 +399,17 @@ public sealed class SettingsService
         return settings;
     }
 
-    static AppSettings Transient()
-    {
-        var settings = new AppSettings
+    static AppSettings Transient(string notice = "settings.json could not be read (locked or denied); changes are not saved this run") =>
+        new()
         {
             PersistenceDisabled = true,
-            RecoveryNotice = "settings.json could not be read (locked or denied); changes are not saved this run",
+            RecoveryNotice = notice,
         };
-        return settings;
-    }
 
     public void Save()
     {
         if (Settings.PersistenceDisabled) return; // a store this run could not read is never overwritten
-        Directory.CreateDirectory(dir);
-        StoreFile.RestrictDir(dir);
+        StoreFile.EnsurePrivateDir(dir);
         dek ??= HistoryCrypto.LoadOrCreateKey(dir);
         if (dek is null)
             throw new InvalidOperationException("profile key is locked or unreadable");
@@ -444,8 +425,7 @@ public sealed class SettingsService
     {
         var plain = JsonSerializer.SerializeToUtf8Bytes(settings, AppJson.Options);
         var encrypted = HistoryCrypto.Encrypt(key, plain);
-        StoreFile.WriteAtomic(path, tmp => StoreFile.WriteRestrictedBytes(tmp, encrypted));
-        StoreFile.RestrictFile(path);
+        StoreFile.WriteAtomicRestrictedBytes(path, encrypted);
     }
 
     /// <summary>Raised after a price write lands, so the cost label and the price flyout re-read it.</summary>
