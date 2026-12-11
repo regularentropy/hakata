@@ -322,6 +322,17 @@ public sealed class SettingsService
         settings.SoundPricePerMChars = SanitizePrice(settings.SoundPricePerMChars);
         settings.SoundCacheEntries = Math.Max(0, settings.SoundCacheEntries);
         settings.TransliterationMaxChars = Math.Max(0, settings.TransliterationMaxChars);
+        if (!double.IsFinite(settings.Temperature)) settings.Temperature = AppSettings.DefaultTemperature;
+        settings.Temperature = Math.Clamp(settings.Temperature, 0.0, 2.0);
+        settings.MaxTokens = Math.Max(0, settings.MaxTokens);
+        settings.ProxyUrl = settings.ProxyUrl?.Trim() ?? "";
+        settings.CustomHeaders ??= [];
+        settings.CustomHeaders.RemoveAll(h => h is null || string.IsNullOrWhiteSpace(h.Name));
+        foreach (var header in settings.CustomHeaders)
+        {
+            header.Name = header.Name.Trim();
+            header.Value = header.Value ?? "";
+        }
         if (!double.IsFinite(settings.SidebarWidth)) settings.SidebarWidth = AppSettings.DefaultSidebarWidth;
         settings.SidebarWidth = Math.Clamp(settings.SidebarWidth, AppSettings.MinSidebarWidth, AppSettings.MaxSidebarWidth);
         if (!double.IsFinite(settings.WindowWidth) || settings.WindowWidth <= 0) settings.WindowWidth = 1040;

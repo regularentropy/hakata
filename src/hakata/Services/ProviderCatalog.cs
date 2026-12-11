@@ -24,8 +24,9 @@ public sealed record ModelListing(string Id, double? PromptPerMTok, double? Comp
 public static class CatalogApi
 {
     /// <summary>Model ids from the OpenAI-compatible /models listing, sorted. Throws HttpRequestException on bad status.</summary>
-    public static async Task<List<string>> ListModelsAsync(HttpClient http, string baseUrl, string? apiKey, CancellationToken ct) =>
-        (await ListModelCatalogAsync(http, baseUrl, apiKey, ct)).Select(m => m.Id).ToList();
+    public static async Task<List<string>> ListModelsAsync(HttpClient http, string baseUrl, string? apiKey, CancellationToken ct,
+        IReadOnlyList<CustomHeader>? headers = null) =>
+        (await ListModelCatalogAsync(http, baseUrl, apiKey, ct, headers)).Select(m => m.Id).ToList();
 
     /// <summary>The published per-1M price pair for a model id, rounded for the settings fields; null when absent.</summary>
     public static (double Input, double Output)? PublishedPriceFor(IEnumerable<ModelListing> catalog, string? modelId)
@@ -37,15 +38,17 @@ public static class CatalogApi
     }
 
     /// <summary>The shared GET of every catalog route: auth header, status check, parse.</summary>
-    static async Task<List<ModelListing>> GetCatalogAsync(HttpClient http, string url, string? apiKey, CancellationToken ct) =>
-        ParseCatalog(await ProviderHttp.GetTextAsync(http, url, apiKey, ct));
+    static async Task<List<ModelListing>> GetCatalogAsync(HttpClient http, string url, string? apiKey, CancellationToken ct,
+        IReadOnlyList<CustomHeader>? headers = null) =>
+        ParseCatalog(await ProviderHttp.GetTextAsync(http, url, apiKey, ct, headers));
 
     /// <summary>
     /// The /models listing with the per-token prices some providers (OpenRouter and friends) publish.
     /// Prices come back per 1M tokens; null means the provider said nothing about that model.
     /// </summary>
-    public static Task<List<ModelListing>> ListModelCatalogAsync(HttpClient http, string baseUrl, string? apiKey, CancellationToken ct) =>
-        GetCatalogAsync(http, ProviderUrls.ModelsUrl(baseUrl), apiKey, ct);
+    public static Task<List<ModelListing>> ListModelCatalogAsync(HttpClient http, string baseUrl, string? apiKey, CancellationToken ct,
+        IReadOnlyList<CustomHeader>? headers = null) =>
+        GetCatalogAsync(http, ProviderUrls.ModelsUrl(baseUrl), apiKey, ct, headers);
 
     /// <summary>Ids and prices out of a /models-shaped body: a bare array, or an object holding one.</summary>
     public static List<ModelListing> ParseCatalog(string body)
@@ -217,8 +220,8 @@ public static class CatalogApi
 
     /// <summary>The speech-to-text entries of the audio catalog; throws HttpRequestException when the provider has none.</summary>
     public static Task<List<ModelListing>> ListAudioModelsAsync(HttpClient http, string baseUrl, string? apiKey, CancellationToken ct,
-        string? type = null) =>
-        GetCatalogAsync(http, ProviderUrls.AudioModelsUrl(baseUrl, type), apiKey, ct);
+        string? type = null, IReadOnlyList<CustomHeader>? headers = null) =>
+        GetCatalogAsync(http, ProviderUrls.AudioModelsUrl(baseUrl, type), apiKey, ct, headers);
 }
 
 /// <summary>The speech routes of <see cref="OpenAiCompatibleProvider"/>: audio URLs, the WAV
@@ -227,5 +230,5 @@ public sealed partial class OpenAiCompatibleProvider
 {
     /// <summary>The catalog of the provider one route sends to.</summary>
     public Task<List<ModelListing>> ListModelCatalogAsync(ProviderRoute route, CancellationToken ct = default) =>
-        CatalogApi.ListModelCatalogAsync(http, route.BaseUrl, route.ApiKey, ct);
+        CatalogApi.ListModelCatalogAsync(http, route.BaseUrl, route.ApiKey, ct, settings.CustomHeaders);
 }

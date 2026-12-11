@@ -35,6 +35,12 @@ public sealed partial class SettingsViewModel : Observable
     [ObservableProperty] private bool transliterationOnSource;
     [ObservableProperty] private bool saveExtras;
     [ObservableProperty] private decimal alternativesCount;
+    [ObservableProperty] private decimal temperature;
+    [ObservableProperty] private bool limitMaxTokens;
+    [ObservableProperty] private decimal maxTokens;
+    [ObservableProperty] private string? proxyUrl;
+    [ObservableProperty] private bool modelsAdvancedExpanded;
+    [ObservableProperty] private bool networkAdvancedExpanded;
     [ObservableProperty] private int settingsTab;
     [ObservableProperty] private string error = "";
     [ObservableProperty] private bool isError = true;
@@ -61,13 +67,46 @@ public sealed partial class SettingsViewModel : Observable
         new(ThemeMode.Dark, "Dark"),
     ];
 
+    public bool IsExactFidelity => Temperature == 0.0m;
+    public bool IsBalancedFidelity => Temperature == 0.2m;
+    public bool IsNaturalFidelity => Temperature == 0.6m;
+    public bool IsCreativeFidelity => Temperature == 1.0m;
+
+    public bool ShowHighCreativityWarning => Temperature > 1.0m;
+
+    public bool ShowEffortOverridesFidelity =>
+        !string.IsNullOrWhiteSpace(Slots.ReasoningEffort) ||
+        !string.IsNullOrWhiteSpace(Slots.BasicEffort) ||
+        !string.IsNullOrWhiteSpace(Slots.StandardEffort) ||
+        !string.IsNullOrWhiteSpace(Slots.BestEffort);
+
+    partial void OnTemperatureChanged(decimal value)
+    {
+        OnPropertyChanged(nameof(IsExactFidelity));
+        OnPropertyChanged(nameof(IsBalancedFidelity));
+        OnPropertyChanged(nameof(IsNaturalFidelity));
+        OnPropertyChanged(nameof(IsCreativeFidelity));
+        OnPropertyChanged(nameof(ShowHighCreativityWarning));
+    }
+
+    [RelayCommand] void SelectExactFidelity() => Temperature = 0.0m;
+    [RelayCommand] void SelectBalancedFidelity() => Temperature = 0.2m;
+    [RelayCommand] void SelectNaturalFidelity() => Temperature = 0.6m;
+    [RelayCommand] void SelectCreativeFidelity() => Temperature = 1.0m;
+
+    partial void OnLimitMaxTokensChanged(bool value)
+    {
+        if (!loading && value && MaxTokens <= 0)
+            MaxTokens = 4096;
+    }
+
     // the persisted fields of this VM; Error/IsError/IsDirty/SettingsTab and the URL hints are not edits
     static readonly HashSet<string> EditableProperties = new(StringComparer.Ordinal)
     {
         nameof(SpeechUrl), nameof(SoundVoice), nameof(SoundUrl), nameof(SpeechPricePerMinute),
         nameof(SoundPricePerMChars), nameof(CacheSound), nameof(SoundCacheEntries), nameof(Transliteration),
         nameof(TransliterationMaxChars), nameof(SidebarWidth), nameof(SelectedTheme), nameof(TransliterationOnSource),
-        nameof(SaveExtras), nameof(AlternativesCount),
+        nameof(SaveExtras), nameof(AlternativesCount), nameof(Temperature), nameof(LimitMaxTokens), nameof(MaxTokens), nameof(ProxyUrl),
     };
 
     // the persisted slot pickers on the Models tab (EffortHint and friends are computed, not edits)
@@ -124,6 +163,30 @@ public sealed partial class SettingsViewModel : Observable
     /// <summary>Voices the selected speech model publishes, else the OpenAI-compatible names.</summary>
     public BatchObservableCollection<string> SoundVoices { get; } = [];
 
+    /// <summary>One custom HTTP header row in the Network &amp; headers section.</summary>
+    public sealed partial class CustomHeaderRow : Observable
+    {
+        readonly SettingsViewModel owner;
+
+        internal CustomHeaderRow(SettingsViewModel owner, string? name, string? value)
+        {
+            this.owner = owner;
+            this.name = name;
+            this.value = value;
+        }
+
+        [ObservableProperty] private string? name;
+        [ObservableProperty] private string? value;
+
+        partial void OnNameChanged(string? value) => owner.MarkDirty();
+        partial void OnValueChanged(string? value) => owner.MarkDirty();
+
+        [RelayCommand]
+        void Remove() => owner.RemoveCustomHeader(this);
+    }
+
+    public ObservableCollection<CustomHeaderRow> CustomHeaders { get; } = [];
+
     /// <summary>Stand-in for a provider that publishes no voice list: the OpenAI names.</summary>
     static readonly string[] FallbackVoices = ["alloy", "ash", "ballad", "coral", "echo", "fable", "nova", "onyx", "sage", "shimmer", "verse"];
 
@@ -159,6 +222,15 @@ public sealed partial class SettingsViewModel : Observable
         transliterationOnSource = settings.TransliterationOnSource;
         saveExtras = settings.SaveExtras;
         alternativesCount = settings.Options.AlternativesCount;
+        temperature = Math.Round((decimal)Math.Clamp(settings.Temperature, 0.0, 2.0), 2);
+        limitMaxTokens = settings.MaxTokens > 0;
+        maxTokens = Math.Max(0, settings.MaxTokens);
+        proxyUrl = settings.ProxyUrl;
+        foreach (var header in settings.CustomHeaders ?? [])
+            CustomHeaders.Add(new CustomHeaderRow(this, header.Name, header.Value));
+        CustomHeaders.CollectionChanged += (_, _) => MarkDirty();
+        modelsAdvancedExpanded = limitMaxTokens || (temperature is not (0.0m or 0.2m or 0.6m or 1.0m));
+        networkAdvancedExpanded = !string.IsNullOrWhiteSpace(proxyUrl) || CustomHeaders.Count > 0;
         sidebarWidth = (decimal)settings.SidebarWidth;
         selectedTheme = ThemeChoices.FirstOrDefault(t => t.Value == settings.Theme) ?? ThemeChoices[0];
         Providers = new ProvidersViewModel(this, http, settings);
@@ -176,6 +248,9 @@ public sealed partial class SettingsViewModel : Observable
         Slots.PropertyChanged += (_, e) =>
         {
             if (!loading && e.PropertyName is { } n && EditableSlotProperties.Contains(n)) IsDirty = true;
+            if (e.PropertyName is nameof(SlotsViewModel.ReasoningEffort) or nameof(SlotsViewModel.BasicEffort)
+                or nameof(SlotsViewModel.StandardEffort) or nameof(SlotsViewModel.BestEffort))
+                OnPropertyChanged(nameof(ShowEffortOverridesFidelity));
         };
         About.PropertyChanged += (_, e) =>
         {
@@ -393,6 +468,22 @@ public sealed partial class SettingsViewModel : Observable
             return $"Pick a model for the {slot} tier.";
         }
 
+        if (!string.IsNullOrWhiteSpace(ProxyUrl) && !ProviderHttp.TryParseProxyUri(ProxyUrl, out _))
+            return "HTTP proxy must be a valid http(s) or socks5 URL, or leave it empty.";
+
+        foreach (var header in CustomHeaders)
+        {
+            var name = header.Name?.Trim() ?? "";
+            var value = header.Value ?? "";
+            if (name.Length == 0)
+            {
+                if (value.Length > 0) return "Every custom header needs a name.";
+                continue;
+            }
+            if (!ProviderHttp.IsValidCustomHeader(name, value))
+                return $"Invalid custom header \"{name}\".";
+        }
+
         return null;
     }
 
@@ -441,6 +532,10 @@ public sealed partial class SettingsViewModel : Observable
         settings.TransliterationOnSource = TransliterationOnSource;
         settings.SaveExtras = SaveExtras;
         settings.Options.AlternativesCount = (int)AlternativesCount;
+        settings.Temperature = Math.Clamp((double)Temperature, 0.0, 2.0);
+        settings.MaxTokens = LimitMaxTokens ? Math.Max(1, (int)MaxTokens) : 0;
+        settings.ProxyUrl = ProxyUrl?.Trim() ?? "";
+        settings.CustomHeaders = BuildCustomHeaders();
         settings.CheckUpdatesOnLaunch = About.AutoCheck;
         settings.Theme = SelectedTheme.Value;
         ThemeUi.Apply(settings.Theme);
@@ -485,4 +580,18 @@ public sealed partial class SettingsViewModel : Observable
     /// <summary>Display tab: put the history sidebar width field back to the default.</summary>
     [RelayCommand]
     void ResetSidebarWidth() => SidebarWidth = (decimal)AppSettings.DefaultSidebarWidth;
+
+    /// <summary>Models tab: put the translation temperature back to the default (0.2).</summary>
+    [RelayCommand]
+    void ResetTemperature() => Temperature = 0.2m;
+
+    [RelayCommand]
+    void AddCustomHeader() => CustomHeaders.Add(new CustomHeaderRow(this, "", ""));
+
+    internal void RemoveCustomHeader(CustomHeaderRow row) => CustomHeaders.Remove(row);
+
+    internal List<CustomHeader> BuildCustomHeaders() => CustomHeaders
+        .Select(h => new CustomHeader { Name = h.Name?.Trim() ?? "", Value = h.Value ?? "" })
+        .Where(h => h.Name.Length > 0)
+        .ToList();
 }

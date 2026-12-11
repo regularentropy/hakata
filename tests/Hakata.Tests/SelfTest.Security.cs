@@ -168,7 +168,8 @@ public partial class SelfTest
                 foreach (var f in t.GetFields(BindingFlags.NonPublic | BindingFlags.Instance))
                     if (f.GetValue(http) is SocketsHttpHandler s) { handler = s; break; }
             Assert.True(handler is not null, "the composed client wraps a SocketsHttpHandler");
-            Assert.True(handler!.UseProxy == false, "the credentialed client never uses an ambient proxy (UseProxy=false)");
+            Assert.True(!handler!.UseProxy || handler.Proxy is ConfiguredProxy,
+                "the credentialed client never uses an ambient proxy");
             Assert.True(!handler.AllowAutoRedirect, "the credentialed client does not follow redirects");
             Assert.True(handler.ConnectCallback is not null, "the credentialed client judges the destination at connect time");
 

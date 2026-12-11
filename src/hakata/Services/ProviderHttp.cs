@@ -10,6 +10,7 @@ using System.Text.Json.Serialization;
 using System.Threading;
 using System.Threading.Tasks;
 using Hakata.Infrastructure;
+using Hakata.Models;
 
 namespace Hakata.Services;
 
@@ -33,11 +34,54 @@ internal static class ProviderHttp
     /// <summary>One SSE line longer than this reads as a broken stream, not as content.</summary>
     internal const int MaxSseLine = 1_000_000;
 
+    static readonly HashSet<string> BlockedCustomHeaders = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "Host", "Content-Length", "Content-Type", "Transfer-Encoding", "Connection",
+        "Keep-Alive", "Upgrade", "TE", "Trailer", "Proxy-Authorization", "Proxy-Connection",
+    };
+
     /// <summary>Bearer auth when a key is on file; a missing key stays headerless (local servers).</summary>
     internal static void WithAuth(HttpRequestMessage req, string? apiKey)
     {
         var key = apiKey?.Trim() ?? "";
         if (key.Length > 0) req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
+    }
+
+    /// <summary>Applies user-defined headers to a provider request, skipping framing/host/newline-injected entries
+    /// and never overwriting an Authorization header already set from the provider's API key.</summary>
+    internal static void WithHeaders(HttpRequestMessage req, IReadOnlyList<CustomHeader>? headers)
+    {
+        if (headers is null || headers.Count == 0) return;
+        foreach (var header in headers)
+        {
+            var name = header?.Name?.Trim() ?? "";
+            var value = header?.Value ?? "";
+            if (!IsValidCustomHeader(name, value)) continue;
+            if (string.Equals(name, "Authorization", StringComparison.OrdinalIgnoreCase) &&
+                req.Headers.Authorization is not null)
+                continue;
+            req.Headers.TryAddWithoutValidation(name, value);
+        }
+    }
+
+    internal static bool IsValidCustomHeader(string name, string value)
+    {
+        if (name.Length == 0 || BlockedCustomHeaders.Contains(name)) return false;
+        if (name.IndexOfAny(['\r', '\n', ':', ' ', '\t']) >= 0) return false;
+        if (value.IndexOfAny(['\r', '\n']) >= 0) return false;
+        return true;
+    }
+
+    internal static bool TryParseProxyUri(string? raw, out Uri? uri)
+    {
+        uri = null;
+        var trimmed = raw?.Trim() ?? "";
+        if (trimmed.Length == 0 || trimmed.IndexOfAny(['\r', '\n']) >= 0) return false;
+        if (!Uri.TryCreate(trimmed, UriKind.Absolute, out var parsed)) return false;
+        if (string.IsNullOrEmpty(parsed.Host)) return false;
+        if (parsed.Scheme is not ("http" or "https" or "socks4" or "socks4a" or "socks5")) return false;
+        uri = parsed;
+        return true;
     }
 
     /// <summary>A JSON request body: null fields are dropped, the encoding is always UTF-8.</summary>
@@ -49,18 +93,22 @@ internal static class ProviderHttp
         http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
 
     /// <summary>A POST with a body and the bearer key: the one send every provider route uses.</summary>
-    internal static async Task<HttpResponseMessage> PostAsync(HttpClient http, string url, HttpContent content, string? apiKey, CancellationToken ct)
+    internal static async Task<HttpResponseMessage> PostAsync(HttpClient http, string url, HttpContent content, string? apiKey, CancellationToken ct,
+        IReadOnlyList<CustomHeader>? headers = null)
     {
         using var req = new HttpRequestMessage(HttpMethod.Post, url) { Content = content };
         WithAuth(req, apiKey);
+        WithHeaders(req, headers);
         return await SendAsync(http, req, ct);
     }
 
     /// <summary>A GET whose body is read as capped text: the shared catalog fetch (auth, status check included).</summary>
-    internal static async Task<string> GetTextAsync(HttpClient http, string url, string? apiKey, CancellationToken ct)
+    internal static async Task<string> GetTextAsync(HttpClient http, string url, string? apiKey, CancellationToken ct,
+        IReadOnlyList<CustomHeader>? headers = null)
     {
         using var req = new HttpRequestMessage(HttpMethod.Get, url);
         WithAuth(req, apiKey);
+        WithHeaders(req, headers);
         using var res = await SendAsync(http, req, ct);
         await EnsureOk(res, ct);
         return await ReadTextCappedAsync(res.Content, MaxBody, ct);

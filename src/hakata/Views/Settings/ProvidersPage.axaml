@@ -130,6 +130,66 @@
             </DataTemplate>
           </ItemsControl.ItemTemplate>
         </ItemsControl>
+
+        <Border Classes="card page" Margin="0,0,0,12">
+          <StackPanel Spacing="10">
+            <StackPanel Orientation="Horizontal" Spacing="6">
+              <ToggleButton Classes="disclosure" Padding="0,2" HorizontalAlignment="Left"
+                            IsChecked="{Binding NetworkAdvancedExpanded, Mode=TwoWay}"
+                            AutomationProperties.Name="Toggle advanced network settings">
+                <StackPanel Orientation="Horizontal" Spacing="4">
+                  <mi:MaterialIcon Kind="ChevronRight" IconSize="15" IsVisible="{Binding !NetworkAdvancedExpanded}"/>
+                  <mi:MaterialIcon Kind="ChevronDown" IconSize="15" IsVisible="{Binding NetworkAdvancedExpanded}"/>
+                  <TextBlock Classes="field" Text="Advanced network" VerticalAlignment="Center"/>
+                </StackPanel>
+              </ToggleButton>
+              <c:HelpDot Explanation="Optional HTTP/SOCKS proxy and custom HTTP headers (such as HTTP-Referer or X-Title) sent on provider requests."/>
+            </StackPanel>
+
+            <StackPanel Spacing="10" IsVisible="{Binding NetworkAdvancedExpanded}">
+              <c:SettingsRow Title="HTTP proxy"
+                             Description="Leave empty for direct connections">
+                <TextBox x:Name="ProxyUrlBox" Width="280"
+                         Text="{Binding ProxyUrl, Mode=TwoWay}"
+                         PlaceholderText="http://127.0.0.1:8080 or socks5://127.0.0.1:1080"
+                         ToolTip.Tip="Optional HTTP, HTTPS, or SOCKS5 proxy URL for provider requests"
+                         AutomationProperties.Name="HTTP proxy URL"/>
+              </c:SettingsRow>
+
+              <StackPanel Spacing="6">
+                <Border Height="1" Background="{DynamicResource LineSoft}"/>
+                <Grid ColumnDefinitions="*,Auto">
+                  <StackPanel Spacing="2">
+                    <TextBlock Classes="field" Text="Custom headers"/>
+                    <TextBlock Classes="hint" Text="Extra HTTP headers sent on provider requests (e.g. HTTP-Referer, X-Title)"/>
+                  </StackPanel>
+                  <c:IconButton Grid.Column="1" Classes="settings" Icon="PlusThick" Label="Add header"
+                                Command="{Binding AddCustomHeaderCommand}" VerticalAlignment="Center"
+                                ToolTip.Tip="Add a custom HTTP header"
+                                AutomationProperties.Name="Add custom header"/>
+                </Grid>
+                <ItemsControl x:Name="CustomHeadersList" ItemsSource="{Binding CustomHeaders}">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:SettingsViewModel+CustomHeaderRow">
+                      <Grid ColumnDefinitions="*,8,*,Auto" Margin="0,0,0,4">
+                        <TextBox Grid.Column="0" Text="{Binding Name, Mode=TwoWay}"
+                                 PlaceholderText="Header name"
+                                 AutomationProperties.Name="Custom header name"/>
+                        <TextBox Grid.Column="2" Text="{Binding Value, Mode=TwoWay}"
+                                 PlaceholderText="Header value"
+                                 AutomationProperties.Name="Custom header value"/>
+                        <c:IconButton Grid.Column="3" Icon="Close" Classes="quiet"
+                                      Command="{Binding RemoveCommand}" Margin="6,0,0,0"
+                                      ToolTip.Tip="Remove this custom header"
+                                      AutomationProperties.Name="Remove custom header"/>
+                      </Grid>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </StackPanel>
+            </StackPanel>
+          </StackPanel>
+        </Border>
       </StackPanel>
     </ScrollViewer>
   </Grid>

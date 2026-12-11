@@ -36,14 +36,14 @@ public sealed partial class OpenAiCompatibleProvider
 
         double? reported;
         string text;
-        using (var upload = await ProviderHttp.PostAsync(http, url, WavForm(wav, model), route.ApiKey, ct))
+        using (var upload = await ProviderHttp.PostAsync(http, url, WavForm(wav, model), route.ApiKey, ct, settings.CustomHeaders))
         {
             // 400/404/415: the route is there but wants base64 audio in a JSON body instead of a file part
             // (some surfaces take {audio: data-uri, model}, OpenRouter {input_audio}); OpenAI, Groq and local
             // servers take the multipart form and answer 200 straight away
             if (upload.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.NotFound or HttpStatusCode.UnsupportedMediaType)
             {
-                using var json = await ProviderHttp.PostAsync(http, url, WavJson(wav, model), route.ApiKey, ct);
+                using var json = await ProviderHttp.PostAsync(http, url, WavJson(wav, model), route.ApiKey, ct, settings.CustomHeaders);
                 (text, reported) = await TranscriptAsync(json, ct);
             }
             else
@@ -126,7 +126,7 @@ public sealed partial class OpenAiCompatibleProvider
     {
         try
         {
-            return await CatalogApi.ListAudioModelsAsync(http, route.BaseUrl, route.ApiKey, ct, tts ? "tts" : null);
+            return await CatalogApi.ListAudioModelsAsync(http, route.BaseUrl, route.ApiKey, ct, tts ? "tts" : null, settings.CustomHeaders);
         }
         catch (Exception)
         {
@@ -153,7 +153,7 @@ public sealed partial class OpenAiCompatibleProvider
             input = text,
             voice = voice.Length > 0 ? voice : null,
         };
-        using var res = await ProviderHttp.PostAsync(http, url, ProviderHttp.JsonContent(payload), route.ApiKey, ct);
+        using var res = await ProviderHttp.PostAsync(http, url, ProviderHttp.JsonContent(payload), route.ApiKey, ct, settings.CustomHeaders);
         await ProviderHttp.EnsureOk(res, ct);
         var mime = res.Content.Headers.ContentType?.MediaType ?? "audio/mpeg";
         var body = await ProviderHttp.ReadBytesCappedAsync(res.Content, MaxSpeechBytes, ct);

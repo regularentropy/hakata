@@ -78,7 +78,7 @@ public sealed partial class OpenAiCompatibleProvider(HttpClient http, AppSetting
                 var user = attempt == 0
                     ? Prompts.SourceRecord(text, to, fence)
                     : Prompts.ContinuationUser(text, soFar.ToString(), to, fence);
-                await foreach (var delta in StreamAsync(route, system, user, 0.2, ct, usage, c => cut = c))
+                await foreach (var delta in StreamAsync(route, system, user, ConfiguredTemperature, ct, usage, c => cut = c))
                 {
                     soFar.Append(delta);
                     if (soFar.Length > MaxTranslation) { cut = true; yield break; }
@@ -169,7 +169,7 @@ public sealed partial class OpenAiCompatibleProvider(HttpClient http, AppSetting
         var raw = await CompleteAsync(settings.Route(settings.Tier),
             Prompts.ApplyInsightSystem(from, to, fence),
             Prompts.FencedUserText(Prompts.ApplyInsightUserText(source, existing, sourceWord, currentPhrase, chosenVariant), fence),
-            0.2, ct, onUsage);
+            ConfiguredTemperature, ct, onUsage);
         return Jsons.TryGet(raw, "translation") ?? "";
     }
 
@@ -193,7 +193,7 @@ public sealed partial class OpenAiCompatibleProvider(HttpClient http, AppSetting
         var raw = await CompleteAsync(settings.Route(settings.Tier),
             Prompts.BackTranslateSystem(from, to, fence),
             Prompts.FencedUserText(Prompts.UserText(source, translation), fence),
-            0.2, ct, onUsage);
+            ConfiguredTemperature, ct, onUsage);
         var parsed = Jsons.TryGet(raw, "back_translation");
         return TextRules.StripHidden(parsed ?? "");
     }
@@ -268,6 +268,10 @@ public sealed partial class OpenAiCompatibleProvider(HttpClient http, AppSetting
         }
     }
 
+    double ConfiguredTemperature => double.IsFinite(settings.Temperature)
+        ? Math.Clamp(settings.Temperature, 0.0, 2.0)
+        : AppSettings.DefaultTemperature;
+
     HttpRequestMessage Request(ProviderRoute route, string system, string user, double temperature, bool stream)
     {
         // reasoning models reject a custom temperature, so an effort request leaves it at the provider default
@@ -277,6 +281,7 @@ public sealed partial class OpenAiCompatibleProvider(HttpClient http, AppSetting
             model = route.Model,
             stream,
             temperature = wantsEffort ? (double?)null : temperature,
+            max_tokens = settings.MaxTokens > 0 ? settings.MaxTokens : (int?)null,
             reasoning_effort = wantsEffort ? route.Effort : null,
             // ask for the final usage chunk; servers that do not know the knob ignore it
             stream_options = stream ? new { include_usage = true } : null,
@@ -288,6 +293,7 @@ public sealed partial class OpenAiCompatibleProvider(HttpClient http, AppSetting
         };
         var req = new HttpRequestMessage(HttpMethod.Post, ProviderUrls.Endpoint(route.BaseUrl));
         ProviderHttp.WithAuth(req, route.ApiKey);
+        ProviderHttp.WithHeaders(req, settings.CustomHeaders);
         req.Content = ProviderHttp.JsonContent(payload);
         return req;
     }

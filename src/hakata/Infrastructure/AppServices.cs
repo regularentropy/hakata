@@ -31,14 +31,15 @@ public static class AppServices
         // The connect callback is the credential gate: a request carrying an
         // Authorization header only leaves for https to a public host — every route on this client
         // (chat, models, speech, update check) inherits that.
-        // UseProxy=false: with an ambient proxy (HTTPS_PROXY etc.) the runtime opens the CONNECT
-        // tunnel itself and never invokes ConnectCallback, so the guard would never judge the
-        // tunneled destination and the bearer would ride to whatever host the tunnel names.
-        // Direct connections always pass through the guard below.
+        // UseProxy=true with ConfiguredProxy: when ProxyUrl is empty, IsBypassed returns true for
+        // every host, so ambient env vars (HTTPS_PROXY etc.) are still ignored and ConnectGuardedAsync
+        // still judges every direct socket. When the user configures a proxy URL in settings,
+        // traffic routes through it immediately without restarting the app.
         services.AddSingleton(_ => new HttpClient(new SocketsHttpHandler
         {
             AllowAutoRedirect = false,
-            UseProxy = false,
+            UseProxy = true,
+            Proxy = new ConfiguredProxy(settings),
             ConnectCallback = ConnectGuardedAsync,
         })
         {
@@ -96,4 +97,32 @@ public static class AppServices
         }
         throw last ?? new HttpRequestException($"no address resolved for {host}");
     }
+}
+
+/// <summary>Dynamic proxy backed by <see cref="AppSettings.ProxyUrl"/>. Bypasses everything when
+/// empty so direct connections always go through <see cref="AppServices.ConnectGuardedAsync"/> and
+/// ambient OS/env proxies never hijack credentialed requests.</summary>
+internal sealed class ConfiguredProxy(AppSettings settings) : IWebProxy
+{
+    public ICredentials? Credentials
+    {
+        get
+        {
+            if (!ProviderHttp.TryParseProxyUri(settings.ProxyUrl, out var uri) ||
+                string.IsNullOrEmpty(uri?.UserInfo))
+                return null;
+            var colon = uri.UserInfo.IndexOf(':');
+            if (colon < 0) return new NetworkCredential(Uri.UnescapeDataString(uri.UserInfo), "");
+            return new NetworkCredential(
+                Uri.UnescapeDataString(uri.UserInfo[..colon]),
+                Uri.UnescapeDataString(uri.UserInfo[(colon + 1)..]));
+        }
+        set { }
+    }
+
+    public Uri? GetProxy(Uri destination) =>
+        ProviderHttp.TryParseProxyUri(settings.ProxyUrl, out var uri) ? uri : destination;
+
+    public bool IsBypassed(Uri host) =>
+        !ProviderHttp.TryParseProxyUri(settings.ProxyUrl, out _);
 }

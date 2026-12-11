@@ -24,9 +24,12 @@
     <ScrollViewer Grid.Row="1" Classes="page">
       <StackPanel>
         <Border Classes="card page" Padding="12,6">
-          <ListBox x:Name="PresetList" ItemsSource="{Binding Items}" SelectedItem="{Binding SelectedPreset, Mode=TwoWay}"
-                   MaxHeight="240"
-                   AutomationProperties.Name="Presets">
+          <StackPanel Spacing="0">
+            <TextBlock Text="No presets yet." Classes="hint" Margin="4,4"
+                       IsVisible="{Binding !Items.Count}"/>
+            <ListBox x:Name="PresetList" ItemsSource="{Binding Items}" SelectedItem="{Binding SelectedPreset, Mode=TwoWay}"
+                     MaxHeight="240" IsVisible="{Binding !!Items.Count}"
+                     AutomationProperties.Name="Presets">
             <ListBox.Styles>
               <Style Selector="ListBoxItem">
                 <Setter Property="Padding" Value="8,4"/>
@@ -42,6 +45,7 @@
               </DataTemplate>
             </ListBox.ItemTemplate>
           </ListBox>
+          </StackPanel>
         </Border>
 
         <c:SettingsSection Header="Manage presets"

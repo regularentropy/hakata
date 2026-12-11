@@ -240,7 +240,7 @@ public sealed partial class ProvidersViewModel : Observable
             string? pickedDefault = null;
             try
             {
-                var catalog = await CatalogApi.ListModelCatalogAsync(http, url, apiKey, rowCts.Token);
+                var catalog = await CatalogApi.ListModelCatalogAsync(http, url, apiKey, rowCts.Token, owner.BuildCustomHeaders());
                 chat = catalog;
                 // a pasted link is enough: the provider's own first model fills an empty field
                 if (string.IsNullOrWhiteSpace(row.Model) && catalog.Count > 0)
@@ -361,7 +361,7 @@ public sealed partial class ProvidersViewModel : Observable
     {
         try
         {
-            return await CatalogApi.ListAudioModelsAsync(http, url, apiKey, ct, type);
+            return await CatalogApi.ListAudioModelsAsync(http, url, apiKey, ct, type, owner.BuildCustomHeaders());
         }
         catch (OperationCanceledException) { throw; }
         catch (Exception)

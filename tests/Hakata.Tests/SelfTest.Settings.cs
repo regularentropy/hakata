@@ -2477,6 +2477,197 @@ public partial class SelfTest
         Assert.Equal(2, settings.Options.Glossary.Count);
     }
 
+    [Fact]
+    public async Task RequestAndNetworkSettings()
+    {
+        await WithTempHome(async _ =>
+        {
+            var defaults = new AppSettings();
+            Assert.Equal(AppSettings.DefaultTemperature, defaults.Temperature);
+            Assert.Equal(0, defaults.MaxTokens);
+            Assert.Equal("", defaults.ProxyUrl);
+            Assert.Empty(defaults.CustomHeaders);
+
+            var raw = new AppSettings
+            {
+                Temperature = 5.0,
+                MaxTokens = -10,
+                ProxyUrl = "  http://127.0.0.1:8080  ",
+                CustomHeaders =
+                [
+                    new CustomHeader { Name = "  X-Title  ", Value = "Hakata" },
+                    new CustomHeader { Name = "   ", Value = "ignored" },
+                ],
+            };
+            SettingsService.Normalize(raw);
+            Assert.Equal(2.0, raw.Temperature);
+            Assert.Equal(0, raw.MaxTokens);
+            Assert.Equal("http://127.0.0.1:8080", raw.ProxyUrl);
+            Assert.Single(raw.CustomHeaders);
+            Assert.Equal("X-Title", raw.CustomHeaders[0].Name);
+            Assert.Equal("Hakata", raw.CustomHeaders[0].Value);
+
+            raw.Temperature = double.NaN;
+            SettingsService.Normalize(raw);
+            Assert.Equal(AppSettings.DefaultTemperature, raw.Temperature);
+
+            var settings = new AppSettings
+            {
+                Providers = [new ProviderConfig { Name = "p", BaseUrl = "https://example.com/v1", Model = "m1" }],
+                Temperature = 0.7,
+                MaxTokens = 1024,
+                ProxyUrl = "http://127.0.0.1:8080",
+                CustomHeaders = [new CustomHeader { Name = "HTTP-Referer", Value = "https://hakata.app" }],
+            };
+            var service = new SettingsService(settings);
+            var vm = new SettingsViewModel(service);
+            Assert.False(vm.IsDirty);
+            Assert.Equal(0.7m, vm.Temperature);
+            Assert.True(vm.LimitMaxTokens);
+            Assert.Equal(1024m, vm.MaxTokens);
+            Assert.True(vm.ModelsAdvancedExpanded);
+            Assert.True(vm.NetworkAdvancedExpanded);
+            Assert.Equal("http://127.0.0.1:8080", vm.ProxyUrl);
+            Assert.Single(vm.CustomHeaders);
+
+            vm.Temperature = 1.1m;
+            Assert.True(vm.IsDirty);
+            Assert.True(vm.ShowHighCreativityWarning);
+            Assert.False(vm.IsBalancedFidelity);
+            vm.SelectExactFidelityCommand.Execute(null);
+            Assert.Equal(0.0m, vm.Temperature);
+            Assert.True(vm.IsExactFidelity);
+            Assert.False(vm.ShowHighCreativityWarning);
+            vm.ResetTemperatureCommand.Execute(null);
+            Assert.Equal(0.2m, vm.Temperature);
+            Assert.True(vm.IsBalancedFidelity);
+
+            Assert.False(vm.ShowEffortOverridesFidelity);
+            vm.Slots.ReasoningEffort = "medium";
+            Assert.True(vm.ShowEffortOverridesFidelity);
+            vm.Slots.ReasoningEffort = "";
+
+            vm.LimitMaxTokens = false;
+            vm.SaveCommand.Execute(null);
+            Assert.Equal(0, SettingsService.Load().MaxTokens);
+            vm.MaxTokens = 0;
+            vm.LimitMaxTokens = true;
+            Assert.Equal(4096m, vm.MaxTokens);
+
+            vm.ProxyUrl = "ftp://bad-proxy";
+            vm.SaveCommand.Execute(null);
+            Assert.Contains("proxy", vm.Error, StringComparison.OrdinalIgnoreCase);
+
+            vm.ProxyUrl = "socks5://127.0.0.1:1080";
+            vm.AddCustomHeaderCommand.Execute(null);
+            vm.CustomHeaders[1].Value = "missing-name";
+            vm.SaveCommand.Execute(null);
+            Assert.Contains("header", vm.Error, StringComparison.OrdinalIgnoreCase);
+
+            vm.CustomHeaders[1].Name = "Host";
+            vm.SaveCommand.Execute(null);
+            Assert.Contains("Invalid custom header", vm.Error, StringComparison.OrdinalIgnoreCase);
+
+            vm.CustomHeaders[1].Name = "X-Custom";
+            vm.CustomHeaders[1].Value = "abc";
+            vm.Temperature = 0.9m;
+            vm.MaxTokens = 2048m;
+            vm.SaveCommand.Execute(null);
+            Assert.False(vm.IsDirty);
+
+            var loaded = SettingsService.Load();
+            Assert.Equal(0.9, loaded.Temperature);
+            Assert.Equal(2048, loaded.MaxTokens);
+            Assert.Equal("socks5://127.0.0.1:1080", loaded.ProxyUrl);
+            Assert.Equal(2, loaded.CustomHeaders.Count);
+            Assert.Equal("X-Custom", loaded.CustomHeaders[1].Name);
+            Assert.Equal("abc", loaded.CustomHeaders[1].Value);
+            await Task.CompletedTask;
+        });
+    }
+
+    [Fact]
+    public async Task ConfiguredProxyAndCustomHeadersTransport()
+    {
+        var proxySettings = new AppSettings();
+        var proxy = new ConfiguredProxy(proxySettings);
+        var target = new Uri("https://api.example.com/v1/chat/completions");
+        Assert.True(proxy.IsBypassed(target));
+        Assert.Null(proxy.Credentials);
+
+        proxySettings.ProxyUrl = "http://alice:s3cr3t@127.0.0.1:8888";
+        Assert.False(proxy.IsBypassed(target));
+        Assert.Equal(new Uri("http://127.0.0.1:8888"), new Uri(proxy.GetProxy(target)!.GetLeftPart(UriPartial.Authority)));
+        var creds = proxy.Credentials?.GetCredential(target, "Basic");
+        Assert.Equal("alice", creds?.UserName);
+        Assert.Equal("s3cr3t", creds?.Password);
+
+        // WithHeaders respects security guards
+        using var req = new HttpRequestMessage(HttpMethod.Post, target);
+        ProviderHttp.WithAuth(req, "secret-key");
+        ProviderHttp.WithHeaders(req,
+        [
+            new CustomHeader { Name = "X-Title", Value = "Hakata" },
+            new CustomHeader { Name = "Host", Value = "evil.com" },
+            new CustomHeader { Name = "Authorization", Value = "Bearer override" },
+            new CustomHeader { Name = "X-Bad\r\nInjected", Value = "1" },
+            new CustomHeader { Name = "X-BadVal", Value = "a\nb" },
+        ]);
+        Assert.Equal("Bearer secret-key", req.Headers.Authorization?.ToString());
+        Assert.True(req.Headers.TryGetValues("X-Title", out var titles) && titles.Single() == "Hakata");
+        Assert.False(req.Headers.Contains("Host"));
+        Assert.False(req.Headers.Contains("X-BadVal"));
+
+        // OpenAiCompatibleProvider sends temperature, max_tokens, and custom headers
+        var captured = new List<(string Body, Dictionary<string, string> Headers)>();
+        var handler = new CaptureHandler(async r =>
+        {
+            var body = r.Content is null ? "" : await r.Content.ReadAsStringAsync();
+            var hdrs = r.Headers.ToDictionary(h => h.Key, h => string.Join(",", h.Value), StringComparer.OrdinalIgnoreCase);
+            captured.Add((body, hdrs));
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("data: {\"choices\":[{\"delta\":{\"content\":\"hi\"}}]}\n\ndata: [DONE]\n\n", Encoding.UTF8, "text/event-stream"),
+            };
+        });
+        using var http = new HttpClient(handler);
+        var settings = new AppSettings
+        {
+            Providers = [new ProviderConfig { Name = "p", BaseUrl = "https://api.example.com/v1", ApiKey = "k", Model = "m1" }],
+            Temperature = 0.85,
+            MaxTokens = 512,
+            CustomHeaders = [new CustomHeader { Name = "X-App", Value = "hakata-test" }],
+        };
+        var provider = new OpenAiCompatibleProvider(http, settings);
+        await foreach (var _ in provider.TranslateAsync("hello", "en", "de", new TranslationOptions(), QualityTier.Standard, CancellationToken.None)) { }
+
+        Assert.Single(captured);
+        using (var doc = JsonDocument.Parse(captured[0].Body))
+        {
+            Assert.Equal(0.85, doc.RootElement.GetProperty("temperature").GetDouble(), 3);
+            Assert.Equal(512, doc.RootElement.GetProperty("max_tokens").GetInt32());
+        }
+        Assert.Equal("hakata-test", captured[0].Headers["X-App"]);
+
+        // MaxTokens=0 omits max_tokens; reasoning effort omits temperature
+        settings.MaxTokens = 0;
+        settings.StandardEffort = "medium";
+        await foreach (var _ in provider.TranslateAsync("hello", "en", "de", new TranslationOptions(), QualityTier.Standard, CancellationToken.None)) { }
+        Assert.Equal(2, captured.Count);
+        using (var doc = JsonDocument.Parse(captured[1].Body))
+        {
+            Assert.False(doc.RootElement.TryGetProperty("max_tokens", out _));
+            Assert.False(doc.RootElement.TryGetProperty("temperature", out _));
+            Assert.Equal("medium", doc.RootElement.GetProperty("reasoning_effort").GetString());
+        }
+    }
+
+    sealed class CaptureHandler(Func<HttpRequestMessage, Task<HttpResponseMessage>> respond) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            respond(request);
+    }
+
     sealed class StubUpdates(UpdateResponse? result) : IUpdateService
     {
         public Task<UpdateResponse?> CheckForUpdates() => Task.FromResult(result);

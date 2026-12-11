@@ -61,6 +61,13 @@ public sealed class ProviderConfig
     }
 }
 
+/// <summary>One user-defined HTTP header sent on provider requests.</summary>
+public sealed class CustomHeader
+{
+    public string Name { get; set; } = "";
+    public string Value { get; set; } = "";
+}
+
 /// <summary>Where one request goes: the connection it is sent to, the model and the reasoning effort.</summary>
 public sealed record ProviderRoute(string Provider, string BaseUrl, string ApiKey, string Model, string Effort);
 
@@ -112,6 +119,13 @@ public sealed class AppSettings
     public string BasicEffort { get; set; } = "";     // optional per-tier overrides
     public string StandardEffort { get; set; } = "";
     public string BestEffort { get; set; } = "";
+
+    // request and network parameters
+    public const double DefaultTemperature = 0.2;
+    public double Temperature { get; set; } = DefaultTemperature;
+    public int MaxTokens { get; set; }
+    public string ProxyUrl { get; set; } = "";
+    public List<CustomHeader> CustomHeaders { get; set; } = [];
 
     // ui state
     public string SourceLang { get; set; } = "auto";
