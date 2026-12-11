@@ -9,6 +9,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Styling;
 using Avalonia.VisualTree;
+using Hakata.Controls;
 using Material.Icons;
 using Hakata.Models;
 
@@ -43,7 +44,14 @@ public static class PickerUi
         if (source is not Visual visual) return false;
         if (visual.FindAncestorOfType<AutoCompleteBox>(includeSelf: true) is not { IsDropDownOpen: false } box)
             return false;
-        box.IsDropDownOpen = true;
+        // Let buttons inside InnerRightContent (clear / chevron) handle their own clicks.
+        if (visual.FindAncestorOfType<Button>(includeSelf: true) is { } button &&
+            ReferenceEquals(button.FindAncestorOfType<AutoCompleteBox>(), box))
+            return false;
+        if (box is ModelPicker picker)
+            picker.OpenAll();
+        else
+            box.IsDropDownOpen = true;
         return true;
     }
 }

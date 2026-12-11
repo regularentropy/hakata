@@ -82,9 +82,11 @@ public partial class SettingsWindow : Window
         if (viewModel.IsFirstRun) Opened += (_, _) => ProvidersPageView.FirstProviderField()?.Focus();
     }
 
-    /// <summary>Loads the profile list off the UI thread after the window opens.</summary>
+    /// <summary>Loads profiles off the UI thread and hydrates uncached provider catalogs after open.</summary>
     async Task OnOpenedAsync()
     {
+        if (viewModel.Providers.NeedsCatalogLoad)
+            viewModel.Providers.RefreshModelsCommand.Execute(null);
         await viewModel.Profiles.RefreshAsync();
     }
 

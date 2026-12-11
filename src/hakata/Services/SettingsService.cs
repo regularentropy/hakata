@@ -1,7 +1,9 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using Hakata.Infrastructure;
 using Hakata.Models;
@@ -20,7 +22,39 @@ public sealed class SettingsService
     // must keep writing the profile's settings.json it was built for, never the new profile's
     readonly string dir = AppSettings.Dir;
     readonly string filePath = AppSettings.FilePath;
+    readonly string cachePath;
+    readonly Dictionary<(string Url, string KeyHash), CachedCatalogs> catalogCache = new();
+    bool cacheLoaded;
     byte[]? dek;
+
+    internal static readonly TimeSpan CatalogCacheTtl = TimeSpan.FromHours(24);
+    const long MaxCatalogCacheBytes = 16L * 1024 * 1024;
+    const int MaxCatalogCacheEntries = 32;
+
+    internal sealed record CachedCatalogs(
+        IReadOnlyList<ModelListing> Chat,
+        IReadOnlyList<ModelListing> Speech,
+        IReadOnlyList<ModelListing> Sound,
+        DateTimeOffset FetchedAtUtc)
+    {
+        internal bool IsFresh(DateTimeOffset now) => now - FetchedAtUtc < CatalogCacheTtl;
+    }
+
+    sealed class DiskCatalogCache
+    {
+        public int Version { get; set; } = 1;
+        public List<DiskCatalogEntry> Entries { get; set; } = [];
+    }
+
+    sealed class DiskCatalogEntry
+    {
+        public string Url { get; set; } = "";
+        public string KeyHash { get; set; } = "";
+        public DateTimeOffset FetchedAtUtc { get; set; }
+        public List<ModelListing> Chat { get; set; } = [];
+        public List<ModelListing> Speech { get; set; } = [];
+        public List<ModelListing> Sound { get; set; } = [];
+    }
 
     public SettingsService(AppSettings settings) : this(settings, dek: null) { }
 
@@ -28,6 +62,84 @@ public sealed class SettingsService
     {
         Settings = settings;
         this.dek = dek;
+        cachePath = Path.Combine(dir, "models-cache.json");
+    }
+
+    internal CachedCatalogs? GetCachedCatalogs(string url, string apiKey)
+    {
+        EnsureDiskCacheLoaded();
+        return catalogCache.TryGetValue((NormalizeCacheUrl(url), HashKey(apiKey)), out var cached) ? cached : null;
+    }
+
+    internal void SetCachedCatalogs(string url, string apiKey, CachedCatalogs catalogs)
+    {
+        EnsureDiskCacheLoaded();
+        catalogCache[(NormalizeCacheUrl(url), HashKey(apiKey))] = catalogs;
+        SaveDiskCache();
+    }
+
+    static string NormalizeCacheUrl(string url) => url.Trim().TrimEnd('/');
+
+    static string HashKey(string apiKey) =>
+        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(apiKey.Trim())));
+
+    void EnsureDiskCacheLoaded()
+    {
+        if (cacheLoaded) return;
+        cacheLoaded = true;
+        if (!File.Exists(cachePath)) return;
+        try
+        {
+            var bytes = StoreFile.ReadAllBytesCapped(cachePath, MaxCatalogCacheBytes);
+            var disk = JsonSerializer.Deserialize<DiskCatalogCache>(bytes, AppJson.Options);
+            if (disk?.Entries is null) return;
+            foreach (var entry in disk.Entries)
+            {
+                if (string.IsNullOrWhiteSpace(entry.Url)) continue;
+                var key = (NormalizeCacheUrl(entry.Url), entry.KeyHash ?? "");
+                catalogCache[key] = new CachedCatalogs(
+                    entry.Chat ?? [],
+                    entry.Speech ?? [],
+                    entry.Sound ?? [],
+                    entry.FetchedAtUtc);
+            }
+        }
+        catch (Exception)
+        {
+            // A corrupt or unreadable cache is ignored and rebuilt on the next fetch.
+        }
+    }
+
+    void SaveDiskCache()
+    {
+        if (Settings.PersistenceDisabled || !Directory.Exists(dir)) return;
+        try
+        {
+            var payload = new DiskCatalogCache
+            {
+                Version = 1,
+                Entries = catalogCache
+                    .OrderByDescending(kv => kv.Value.FetchedAtUtc)
+                    .Take(MaxCatalogCacheEntries)
+                    .Select(kv => new DiskCatalogEntry
+                    {
+                        Url = kv.Key.Url,
+                        KeyHash = kv.Key.KeyHash,
+                        FetchedAtUtc = kv.Value.FetchedAtUtc,
+                        Chat = kv.Value.Chat.ToList(),
+                        Speech = kv.Value.Speech.ToList(),
+                        Sound = kv.Value.Sound.ToList(),
+                    })
+                    .ToList(),
+            };
+            var json = JsonSerializer.SerializeToUtf8Bytes(payload, AppJson.Options);
+            StoreFile.WriteAtomic(cachePath, tmp => StoreFile.WriteRestrictedBytes(tmp, json));
+            StoreFile.RestrictFile(cachePath);
+        }
+        catch (Exception)
+        {
+            // Cache persistence is best-effort and must never interrupt settings usage.
+        }
     }
 
     internal void AdoptKey(byte[] key) => dek = key;
@@ -246,6 +358,7 @@ public sealed class SettingsService
             throw new InvalidOperationException("profile key is locked or unreadable");
         // write beside the file and rename, so a crash mid-save cannot truncate settings.json
         WriteEncrypted(filePath, dek, Settings);
+        if (catalogCache.Count > 0 && !File.Exists(cachePath)) SaveDiskCache();
     }
 
     internal static void WriteEncryptedSettings(string path, byte[] key, AppSettings settings) =>

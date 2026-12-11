@@ -12,8 +12,11 @@ public static class FuzzyMatch
 {
     const int StackLimit = 256;
 
+    [ThreadStatic] internal static bool ShowAll;
+
     /// <summary>The predicate as a value, so XAML can assign it: <c>ItemFilter="{x:Static infra:FuzzyMatch.Predicate}"</c>.</summary>
-    public static readonly AutoCompleteFilterPredicate<object?> Predicate = Matches;
+    public static readonly AutoCompleteFilterPredicate<object?> Predicate =
+        (search, item) => ShowAll || Matches(search, item);
 
     /// <summary>Predicate for <c>AutoCompleteBox.ItemFilter</c>; an empty search lists everything.</summary>
     public static bool Matches(string? search, object? item)

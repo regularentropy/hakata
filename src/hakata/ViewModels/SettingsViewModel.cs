@@ -49,6 +49,8 @@ public sealed partial class SettingsViewModel : Observable
     /// <summary>True while the dialog's fields are being loaded or rebuilt from a catalog answer,
     /// so those writes never mark the dialog dirty.</summary>
     bool loading;
+    string? lastSoundModel;
+    string? lastSoundProvider;
 
     public sealed record ThemeChoice(ThemeMode Value, string Label);
 
@@ -117,10 +119,15 @@ public sealed partial class SettingsViewModel : Observable
     public AboutViewModel About { get; }
 
     /// <summary>Voices the selected speech model publishes, else the OpenAI-compatible names.</summary>
-    public ObservableCollection<string> SoundVoices { get; } = [];
+    public BatchObservableCollection<string> SoundVoices { get; } = [];
 
+    static readonly string[] OpenAiSoundModels = ["tts-1", "tts-1-hd", "gpt-4o-mini-tts"];
     /// <summary>Stand-in for a provider that publishes no voice list: the OpenAI names.</summary>
     static readonly string[] FallbackVoices = ["alloy", "ash", "ballad", "coral", "echo", "fable", "nova", "onyx", "sage", "shimmer", "verse"];
+
+    static bool IsOpenAiSoundModel(string id) =>
+        OpenAiSoundModels.Any(m => string.Equals(id, m, StringComparison.OrdinalIgnoreCase) ||
+                                   id.EndsWith("/" + m, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>No provider on file: the dialog presents itself as first-run setup.</summary>
     public bool IsFirstRun { get; }
@@ -176,6 +183,11 @@ public sealed partial class SettingsViewModel : Observable
             if (!loading && e.PropertyName == nameof(AboutViewModel.AutoCheck)) IsDirty = true;
         };
         RefreshSoundVoices(); // seeds the voice picker before the catalog answers
+        if (Providers.HasLoadedAnyCatalog)
+        {
+            Slots.OnCatalogsLoaded(reportStatus: false);
+            RefreshSoundVoices();
+        }
         // no catalog fetch on open (#0081): it lagged the dialog, and the Refresh button or a
         // connection-field edit loads the pickers on demand
         loading = false;
@@ -226,32 +238,61 @@ public sealed partial class SettingsViewModel : Observable
 
     /// <summary>
     /// Offers the voices the sound provider publishes for the selected speech model, fills an empty voice
-    /// field from its published default, and falls back to the OpenAI names when nothing is declared.
+    /// from its published default, and selects the new model's default (or first) voice when the TTS
+    /// model or provider is changed.
     /// </summary>
     internal void RefreshSoundVoices()
     {
-        var catalog = Providers.Row(Slots.SoundProvider)?.SoundCatalog ?? Array.Empty<ModelListing>();
+        var provider = Slots.SoundProvider?.Trim() ?? "";
+        var catalog = Providers.Row(provider)?.SoundCatalog ?? Array.Empty<ModelListing>();
         var id = Slots.SoundModel?.Trim() ?? "";
-        var listing = id.Length > 0 ? catalog.FirstOrDefault(m => string.Equals(m.Id, id, StringComparison.OrdinalIgnoreCase)) : null;
-        var voices = listing?.Voices is { Count: > 0 } declared
-            ? declared
-            : catalog.FirstOrDefault(m => m.Voices is { Count: > 0 })?.Voices ?? [];
-        var wanted = voices.Count > 0 ? voices.ToList() : FallbackVoices.ToList();
+        var modelChanged = lastSoundModel is not null &&
+                           (!string.Equals(id, lastSoundModel, StringComparison.OrdinalIgnoreCase) ||
+                            !ProviderConfig.SameName(provider, lastSoundProvider));
+        lastSoundModel = id;
+        lastSoundProvider = provider;
+
+        var effectiveId = id.Length > 0 ? id : "tts-1";
+        var listing = catalog.FirstOrDefault(m => string.Equals(m.Id, effectiveId, StringComparison.OrdinalIgnoreCase));
+
+        var declared = listing?.Voices is { Count: > 0 } v ? v : null;
+        var detected = listing?.DefaultVoice?.Trim();
+        if (declared is not null && detected is { Length: > 0 } &&
+            !declared.Contains(detected, StringComparer.OrdinalIgnoreCase))
+            detected = null;
+        // Only fall back to OpenAI voices when the provider has no TTS catalog or the user explicitly picked an OpenAI model id.
+        var useOpenAiFallback = catalog.Count == 0 || (listing is null && id.Length > 0 && IsOpenAiSoundModel(id));
+        var wanted = declared is not null ? declared.ToList()
+            : detected is { Length: > 0 } ? [detected]
+            : useOpenAiFallback ? FallbackVoices.ToList()
+            : [];
 
         if (!wanted.SequenceEqual(SoundVoices))
+            SoundVoices.ReplaceAll(wanted);
+
+        var fallback = detected is { Length: > 0 } ? detected : wanted.FirstOrDefault() ?? "";
+
+        if (modelChanged && !loading)
         {
-            SoundVoices.Clear();
-            foreach (var voice in wanted) SoundVoices.Add(voice);
+            SoundVoice = fallback;
+            return;
         }
 
-        // only an empty field is filled: a voice the user typed is never replaced
-        var detected = listing?.DefaultVoice
-                       ?? catalog.FirstOrDefault(m => !string.IsNullOrWhiteSpace(m.DefaultVoice))?.DefaultVoice;
-        if (string.IsNullOrWhiteSpace(SoundVoice) && detected is { Length: > 0 })
-        {
-            loading = true; // an auto-detected default voice is not a user edit
-            try { SoundVoice = detected; } finally { loading = false; }
-        }
+        // Initial load / catalog answer: fill an empty voice from the published default, or replace one
+        // that is invalid for the loaded model.
+        var current = SoundVoice?.Trim() ?? "";
+        if (current.Length == 0 && detected is { Length: > 0 })
+            SetAutoSoundVoice(detected);
+        else if (current.Length > 0 && !wanted.Contains(current, StringComparer.OrdinalIgnoreCase))
+            SetAutoSoundVoice(detected is { Length: > 0 } ? detected : declared is { Count: > 0 } ? declared[0] : "");
+    }
+
+    void SetAutoSoundVoice(string value)
+    {
+        var wasLoading = loading;
+        loading = true; // an auto-detected voice on load is not a user edit
+        try { SoundVoice = value; }
+        finally { loading = wasLoading; }
     }
 
     // ---- speech URL hints -------------------------------------------------

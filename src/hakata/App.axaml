@@ -146,6 +146,14 @@
                 </ItemsPanelTemplate>
             </Setter>
         </Style>
+        <!-- Model catalogs can hold hundreds of ids; keep them virtualized so opening or typing stays instant. -->
+        <Style Selector="AutoCompleteBox.virtualized /template/ ListBox#PART_SelectingItemsControl">
+            <Setter Property="ItemsPanel">
+                <ItemsPanelTemplate>
+                    <VirtualizingStackPanel/>
+                </ItemsPanelTemplate>
+            </Setter>
+        </Style>
         <!-- One field look across both windows: same text size and same 32px row height for a plain
              text box, an autocomplete picker and a combo box. -->
         <Style Selector="TextBox">
@@ -245,6 +253,19 @@
             <Setter Property="Background" Value="Transparent"/>
             <Setter Property="BorderThickness" Value="0"/>
             <Setter Property="Foreground" Value="{DynamicResource TextMuted}"/>
+        </Style>
+        <Style Selector="c|IconButton.pickerAction">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextMuted}"/>
+            <Setter Property="Padding" Value="3,2"/>
+            <Setter Property="MinHeight" Value="0"/>
+            <Setter Property="MinWidth" Value="0"/>
+            <Setter Property="Opacity" Value="0.7"/>
+        </Style>
+        <Style Selector="c|IconButton.pickerAction:pointerover">
+            <Setter Property="Foreground" Value="{DynamicResource TextMain}"/>
+            <Setter Property="Opacity" Value="1"/>
         </Style>
         <!-- The starred row star. A class, not Foreground="{DynamicResource Accent}" on the row's button:
              measured in the history row template, a local value that is a DynamicResource loses to a style

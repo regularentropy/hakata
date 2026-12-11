@@ -37,6 +37,8 @@ public sealed partial class SlotsViewModel : Observable
         basicEffort = settings.BasicEffort;
         standardEffort = settings.StandardEffort;
         bestEffort = settings.BestEffort;
+        RefreshSlotProviders();
+        RefreshProviderModels();
         RefreshEfforts(); // seeds the dropdowns: provider default first, then the stand-in vocabulary
     }
 
@@ -61,11 +63,33 @@ public sealed partial class SlotsViewModel : Observable
     /// One picker per slot, holding every provider's ids. An id that only one provider offers stays bare;
     /// an id two of them offer is written "provider · id". Picking one sets provider and model together.
     /// </summary>
-    public ObservableCollection<string> BasicModels { get; } = [];
-    public ObservableCollection<string> StandardModels { get; } = [];
-    public ObservableCollection<string> BestModels { get; } = [];
-    public ObservableCollection<string> SpeechModels { get; } = [];
-    public ObservableCollection<string> SoundModels { get; } = [];
+    public BatchObservableCollection<string> BasicModels { get; } = [];
+    public BatchObservableCollection<string> StandardModels { get; } = [];
+    public BatchObservableCollection<string> BestModels { get; } = [];
+    public BatchObservableCollection<string> SpeechModels { get; } = [];
+    public BatchObservableCollection<string> SoundModels { get; } = [];
+
+    /// <summary>Provider-scoped model lists used by the tier and speech pickers (always seeded locally even before /models loads).</summary>
+    public BatchObservableCollection<string> BasicProviderModels { get; } = [];
+    public BatchObservableCollection<string> StandardProviderModels { get; } = [];
+    public BatchObservableCollection<string> BestProviderModels { get; } = [];
+    public BatchObservableCollection<string> SpeechProviderModels { get; } = [];
+    public BatchObservableCollection<string> SoundProviderModels { get; } = [];
+
+    /// <summary>One row of a provider dropdown; empty <see cref="Value"/> follows the first provider.</summary>
+    public sealed record ProviderChoice(string Value, string Label)
+    {
+        public override string ToString() => Label;
+    }
+
+    public ObservableCollection<ProviderChoice> BasicProviders { get; } = [];
+    public ObservableCollection<ProviderChoice> StandardProviders { get; } = [];
+    public ObservableCollection<ProviderChoice> BestProviders { get; } = [];
+    public ObservableCollection<ProviderChoice> SpeechProviders { get; } = [];
+    public ObservableCollection<ProviderChoice> SoundProviders { get; } = [];
+
+    static readonly string[] FallbackSpeechModels = ["whisper-1", "gpt-4o-transcribe", "gpt-4o-mini-transcribe"];
+    static readonly string[] FallbackSoundModels = ["tts-1", "tts-1-hd", "gpt-4o-mini-tts"];
 
     /// <summary>One row of an effort dropdown. The empty value is the provider default, which sends no parameter.</summary>
     public sealed record EffortChoice(string Value)
@@ -87,8 +111,12 @@ public sealed partial class SlotsViewModel : Observable
     /// <summary>A row was added or removed: the pickers and effort lists read the list.</summary>
     internal void OnProvidersChanged()
     {
+        RefreshSlotProviders();
+        RefreshProviderModels();
+        if (owner.Providers.HasLoadedAnyCatalog) RefreshSlotModels();
         RefreshEfforts();
         RaiseSlotTexts();
+        owner.RefreshSoundVoices();
     }
 
     /// <summary>
@@ -107,22 +135,27 @@ public sealed partial class SlotsViewModel : Observable
             if (ProviderConfig.SameName(SpeechProvider, from)) SpeechProvider = to;
             if (ProviderConfig.SameName(SoundProvider, from)) SoundProvider = to;
         }
+        RefreshSlotProviders();
+        RefreshProviderModels();
         RaiseSlotTexts();
     }
 
     /// <summary>A row's default model changed: the efforts and prices read the model a slot sends to.</summary>
     internal void OnDefaultModelChanged()
     {
+        RefreshProviderModels();
         RefreshEfforts();
         ApplyPublishedPrices();
-        RaiseSlotTexts(); // the tier placeholder reads the first row's model
+        RaiseSlotTexts(); // the tier placeholder reads the provider's default model
     }
 
     /// <summary>The listings answered: rebuild the slot pickers, then prices and efforts.</summary>
-    internal void OnCatalogsLoaded()
+    internal void OnCatalogsLoaded(bool reportStatus = true)
     {
+        RefreshSlotProviders();
         RefreshSlotModels();
-        ApplyPublishedPrices(); // appends its note after the status, so the cost chip in the main window is explained
+        RefreshProviderModels();
+        ApplyPublishedPrices(reportStatus); // appends its note after the status, so the cost chip in the main window is explained
         RefreshEfforts();
     }
 
@@ -130,6 +163,7 @@ public sealed partial class SlotsViewModel : Observable
     internal void OnExtraModelsChanged()
     {
         RefreshSlotModels();
+        RefreshProviderModels();
         RaiseSlotTexts();
     }
 
@@ -174,7 +208,9 @@ public sealed partial class SlotsViewModel : Observable
     }
 
     void RaiseSlotTexts() => Notify(nameof(BasicModelText), nameof(StandardModelText), nameof(BestModelText),
-        nameof(SpeechModelText), nameof(SoundModelText), nameof(FallbackModelHint));
+        nameof(SpeechModelText), nameof(SoundModelText), nameof(FallbackModelHint),
+        nameof(BasicFallbackHint), nameof(StandardFallbackHint), nameof(BestFallbackHint),
+        nameof(BasicRouteTip), nameof(StandardRouteTip), nameof(BestRouteTip));
 
     /// <summary>Keys the five slots; the three chat tiers share the chat ids, speech and sound have their own.</summary>
     enum SlotTier { Basic, Standard, Best, Speech, Sound }
@@ -235,6 +271,32 @@ public sealed partial class SlotsViewModel : Observable
         }
     }
 
+    /// <summary>Placeholder for a single tier's model box: names that tier's resolved provider default.</summary>
+    string TierFallbackHint(string? providerName)
+    {
+        var row = owner.Providers.Row(providerName);
+        if (row is null) return "no provider yet";
+        return row.Model?.Trim() is { Length: > 0 } model ? $"default: {model}" : "no default model set";
+    }
+
+    string TierRouteTip(string? providerName, string? model)
+    {
+        var row = owner.Providers.Row(providerName);
+        if (row is null) return "Add a provider first";
+        var effective = SentModel(model, row);
+        return effective.Length > 0
+            ? $"Sends to {row.Label} · {effective}"
+            : $"Sends to {row.Label} (no model set)";
+    }
+
+    public string BasicFallbackHint => TierFallbackHint(BasicProvider);
+    public string StandardFallbackHint => TierFallbackHint(StandardProvider);
+    public string BestFallbackHint => TierFallbackHint(BestProvider);
+
+    public string BasicRouteTip => TierRouteTip(BasicProvider, BasicModel);
+    public string StandardRouteTip => TierRouteTip(StandardProvider, StandardModel);
+    public string BestRouteTip => TierRouteTip(BestProvider, BestModel);
+
     // a slot that moved to another provider shows it in the label and, for speech, in the URL hint;
     // the efforts follow too, so a tier never keeps offering what the old provider published — and
     // switching the speech or sound model switches the voices it declares
@@ -248,10 +310,17 @@ public sealed partial class SlotsViewModel : Observable
             SlotTier.Speech => nameof(SpeechModelText),
             _ => nameof(SoundModelText),
         });
+        if (!isModel)
+        {
+            RefreshProviderModels();
+            RaiseProviderChoices();
+        }
         switch (tier)
         {
             case SlotTier.Basic or SlotTier.Standard or SlotTier.Best:
                 RefreshEfforts();
+                Notify(nameof(BasicFallbackHint), nameof(StandardFallbackHint), nameof(BestFallbackHint),
+                    nameof(BasicRouteTip), nameof(StandardRouteTip), nameof(BestRouteTip));
                 break;
             case SlotTier.Speech:
                 if (!isModel) owner.OnSpeechProviderChanged();
@@ -397,6 +466,117 @@ public sealed partial class SlotsViewModel : Observable
     partial void OnStandardEffortChanged(string? value) => OnPropertyChanged(nameof(StandardEffortChoice));
     partial void OnBestEffortChanged(string? value) => OnPropertyChanged(nameof(BestEffortChoice));
 
+    void FillProviders(ObservableCollection<ProviderChoice> target, string? stored)
+    {
+        var first = owner.Providers.Rows.FirstOrDefault();
+        var defaultLabel = first is null ? "Default" : $"Default ({first.Label})";
+        var wanted = new List<ProviderChoice> { new("", defaultLabel) };
+        foreach (var row in owner.Providers.Rows)
+            wanted.Add(new ProviderChoice(row.Label, row.Label));
+        var name = stored?.Trim() ?? "";
+        if (name.Length > 0 && !wanted.Any(p => ProviderConfig.SameName(p.Value, name)))
+            wanted.Add(new ProviderChoice(name, $"{name} (missing)"));
+
+        if (target.SequenceEqual(wanted)) return;
+        target.Clear();
+        foreach (var choice in wanted) target.Add(choice);
+    }
+
+    void RefreshSlotProviders()
+    {
+        FillProviders(BasicProviders, BasicProvider);
+        FillProviders(StandardProviders, StandardProvider);
+        FillProviders(BestProviders, BestProvider);
+        FillProviders(SpeechProviders, SpeechProvider);
+        FillProviders(SoundProviders, SoundProvider);
+        RaiseProviderChoices();
+    }
+
+    void RaiseProviderChoices() => Notify(
+        nameof(BasicProviderChoice), nameof(StandardProviderChoice), nameof(BestProviderChoice),
+        nameof(SpeechProviderChoice), nameof(SoundProviderChoice));
+
+    static ProviderChoice FindProvider(ObservableCollection<ProviderChoice> choices, string? value)
+    {
+        var wanted = value?.Trim() ?? "";
+        return choices.FirstOrDefault(c => ProviderConfig.SameName(c.Value, wanted))
+               ?? choices[0];
+    }
+
+    public ProviderChoice BasicProviderChoice
+    {
+        get => FindProvider(BasicProviders, BasicProvider);
+        set { if (value is not null) BasicProvider = value.Value; }
+    }
+
+    public ProviderChoice StandardProviderChoice
+    {
+        get => FindProvider(StandardProviders, StandardProvider);
+        set { if (value is not null) StandardProvider = value.Value; }
+    }
+
+    public ProviderChoice BestProviderChoice
+    {
+        get => FindProvider(BestProviders, BestProvider);
+        set { if (value is not null) BestProvider = value.Value; }
+    }
+
+    public ProviderChoice SpeechProviderChoice
+    {
+        get => FindProvider(SpeechProviders, SpeechProvider);
+        set { if (value is not null) SpeechProvider = value.Value; }
+    }
+
+    public ProviderChoice SoundProviderChoice
+    {
+        get => FindProvider(SoundProviders, SoundProvider);
+        set { if (value is not null) SoundProvider = value.Value; }
+    }
+
+    void RefreshProviderModels()
+    {
+        ProvidersViewModel.Fill(BasicProviderModels, ChatModelsFor(BasicProvider));
+        ProvidersViewModel.Fill(StandardProviderModels, ChatModelsFor(StandardProvider));
+        ProvidersViewModel.Fill(BestProviderModels, ChatModelsFor(BestProvider));
+        ProvidersViewModel.Fill(SpeechProviderModels, SpeechModelsFor(SpeechProvider));
+        ProvidersViewModel.Fill(SoundProviderModels, SoundModelsFor(SoundProvider));
+    }
+
+    List<string> ChatModelsFor(string? providerName)
+    {
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var list = new List<string>();
+        var row = owner.Providers.Row(providerName);
+        if (row is null) return list;
+        if (row.Model?.Trim() is { Length: > 0 } def && seen.Add(def)) list.Add(def);
+        foreach (var id in row.AllChatIds)
+            if (seen.Add(id)) list.Add(id);
+        return list;
+    }
+
+    List<string> SpeechModelsFor(string? providerName)
+    {
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var list = new List<string>();
+        var row = owner.Providers.Row(providerName);
+        if (row is not null)
+        {
+            foreach (var id in owner.Providers.SpeechIds(row))
+                if (seen.Add(id)) list.Add(id);
+        }
+        if (row?.SpeechCatalog.Count is null or 0)
+            foreach (var id in FallbackSpeechModels)
+                if (seen.Add(id)) list.Add(id);
+        return list;
+    }
+
+    List<string> SoundModelsFor(string? providerName)
+    {
+        var row = owner.Providers.Row(providerName);
+        var catalog = row is not null ? owner.Providers.SoundIds(row) : Array.Empty<string>();
+        return catalog.Count > 0 ? catalog.ToList() : FallbackSoundModels.ToList();
+    }
+
     /// <summary>The stashed published price for the tier route the dialog shows; Save applies it.</summary>
     internal bool HasPublishedPrices { get; private set; }
     internal double PublishedInput { get; private set; }
@@ -407,7 +587,7 @@ public sealed partial class SlotsViewModel : Observable
     /// dialog-local stash; <see cref="SettingsViewModel"/>.Save applies it, so Cancel leaves the
     /// live prices untouched.
     /// </summary>
-    void ApplyPublishedPrices()
+    void ApplyPublishedPrices(bool reportStatus = true)
     {
         HasPublishedPrices = false;
         // the tier's own provider, not simply the first: prices belong to the model actually sent
@@ -423,7 +603,8 @@ public sealed partial class SlotsViewModel : Observable
         var id = SentModel(model, row);
         if (CatalogApi.PublishedPriceFor(row.ChatCatalog, id) is not { } price) return;
         (PublishedInput, PublishedOutput, HasPublishedPrices) = (price.Input, price.Output, true);
-        owner.Providers.AppendStatus($" Prices from the listing: {price.Input} in / {price.Output} out per 1M tokens.");
+        if (reportStatus)
+            owner.Providers.AppendStatus($" Prices from the listing: {price.Input} in / {price.Output} out per 1M tokens.");
     }
 
     /// <summary>Rebuilds the slot pickers from the fresh listings, then the slot labels.</summary>

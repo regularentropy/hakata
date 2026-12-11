@@ -39,12 +39,43 @@ public sealed partial class ProvidersViewModel : Observable
     public bool KeyRevealed => ShowKey;
     public string KeyToggleText => ShowKey ? "Hide" : "Show";
     public MaterialIconKind KeyIcon => ShowKey ? MaterialIconKind.VisibilityOff : MaterialIconKind.Visibility;
+    public bool HasMultipleProviders => Rows.Count > 1;
+    public bool HasLoadedAnyCatalog => Rows.Any(r => r.Models.Count > 0 || r.SpeechCatalog.Count > 0 || r.SoundCatalog.Count > 0);
+    public bool HasConfiguredUrl => Rows.Any(r => Url(r).Length > 0);
+    public bool ShowLoadHint => HasConfiguredUrl && !HasLoadedAnyCatalog && !ModelsLoading;
+    public bool NeedsCatalogLoad => HasConfiguredUrl && !ModelsLoading && Rows.Any(NeedsRefresh);
+
+    bool NeedsRefresh(ProviderRow row)
+    {
+        var url = Url(row);
+        if (url.Length == 0) return false;
+        return owner.Service.GetCachedCatalogs(url, row.ApiKey ?? "") is not { } cached ||
+               !cached.IsFresh(DateTimeOffset.UtcNow);
+    }
+
+    internal void NotifyCatalogState() => Notify(
+        nameof(HasMultipleProviders), nameof(HasLoadedAnyCatalog),
+        nameof(HasConfiguredUrl), nameof(ShowLoadHint), nameof(NeedsCatalogLoad));
+
+    partial void OnModelsLoadingChanged(bool value) => NotifyCatalogState();
 
     internal ProvidersViewModel(SettingsViewModel owner, HttpClient http, AppSettings settings)
     {
         this.owner = owner;
         this.http = http;
-        foreach (var provider in settings.Providers) Rows.Add(new ProviderRow(this, provider));
+        foreach (var provider in settings.Providers)
+        {
+            var row = new ProviderRow(this, provider);
+            if (Url(row) is { Length: > 0 } url &&
+                owner.Service.GetCachedCatalogs(url, row.ApiKey ?? "") is { } cached)
+            {
+                row.ChatCatalog = cached.Chat;
+                Fill(row.Models, cached.Chat.Select(m => m.Id));
+                row.SpeechCatalog = cached.Speech;
+                row.SoundCatalog = cached.Sound;
+            }
+            Rows.Add(row);
+        }
         // the dialog never opens on a bare list: a first row is always there to be typed into
         if (Rows.Count == 0) Rows.Add(new ProviderRow(this, new ProviderConfig { Name = NextProviderName() }));
     }
@@ -86,8 +117,13 @@ public sealed partial class ProvidersViewModel : Observable
 
     internal static void Fill(ObservableCollection<string> target, IEnumerable<string> wanted)
     {
-        var list = wanted.ToList();
+        var list = wanted as IReadOnlyList<string> ?? wanted.ToList();
         if (target.SequenceEqual(list)) return;
+        if (target is BatchObservableCollection<string> batch)
+        {
+            batch.ReplaceAll(list);
+            return;
+        }
         target.Clear();
         foreach (var id in list) target.Add(id);
     }
@@ -99,6 +135,7 @@ public sealed partial class ProvidersViewModel : Observable
     {
         var row = new ProviderRow(this, new ProviderConfig { Name = NextProviderName() });
         Rows.Add(row);
+        NotifyCatalogState();
         owner.OnProvidersChanged();
     }
 
@@ -114,6 +151,7 @@ public sealed partial class ProvidersViewModel : Observable
     internal void RemoveProvider(ProviderRow row)
     {
         Rows.Remove(row);
+        NotifyCatalogState();
         owner.OnProvidersChanged();
         QueueModelsReload();
     }
@@ -122,11 +160,11 @@ public sealed partial class ProvidersViewModel : Observable
     {
         // the slots store names, not rows: a rename has to carry them or they silently reroute
         owner.OnProviderRenamed(oldName, newName);
-        QueueModelsReload(); // the pickers label ids with the provider names
     }
 
     internal void ProviderConnectionChanged()
     {
+        NotifyCatalogState();
         QueueModelsReload();
         owner.OnConnectionChanged();
     }
@@ -171,7 +209,7 @@ public sealed partial class ProvidersViewModel : Observable
     internal void QueueModelsReload() => Reload(TypeDebounce, probe: false);
 
     [RelayCommand]
-    void RefreshModels() => QueueModelsReload();
+    void RefreshModels() => Reload(TimeSpan.Zero, probe: false);
 
     /// <summary>Explicit probe: same request as the reload, but it reports the connection itself.</summary>
     [RelayCommand]
@@ -241,6 +279,9 @@ public sealed partial class ProvidersViewModel : Observable
             {
                 f.Row.ChatCatalog = chat;
                 Fill(f.Row.Models, chat.Select(m => m.Id));
+                if (Url(f.Row) is { Length: > 0 } url)
+                    owner.Service.SetCachedCatalogs(url, f.Row.ApiKey?.Trim() ?? "",
+                        new SettingsService.CachedCatalogs(chat, f.Speech, f.Sound, DateTimeOffset.UtcNow));
                 if (f.PickedDefault is { Length: > 0 } id)
                 {
                     f.Row.Model = id;
@@ -278,13 +319,14 @@ public sealed partial class ProvidersViewModel : Observable
                 ? Rows.Count == 1
                     ? first.Models.Count == 0
                         ? $"{verb} — the provider listed no models. Type a model id."
-                        : $"{verb} — {first.Models.Count} models available. Pick below or type an id."
-                    : $"{verb} — {configured.Count} providers, {string.Join(", ", configured.Select(r => r.Label))}."
+                        : $"{verb} — {first.Models.Count} models available."
+                    : $"{verb} — {configured.Count} providers ({string.Join(", ", configured.Select(r => $"{r.Label}: {r.Models.Count}"))})."
                 : probe
                     ? "Connection failed: " + string.Join(" ", failures)
                     : "Model list unavailable — type a model id, or press Test to check the connection.";
             if (picked.Count > 0) ModelStatus += $" Using {string.Join(", ", picked)}.";
 
+            NotifyCatalogState();
             owner.OnCatalogsLoaded(); // rebuilds the slot pickers, prices and efforts from the fresh listings
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { }

@@ -91,7 +91,7 @@ public sealed class AppSettings
     // provider's audio catalog offers (OpenAI has none, so tts-1 is sent)
     public string SoundModel { get; set; } = "";
 
-    // voice name; empty uses the provider's published default for the model (OpenAI: alloy)
+    // voice name; empty lets the provider use its own default voice
     public string SoundVoice { get; set; } = "";
 
     // speech endpoint; empty means "derive it from BaseUrl" (ProviderUrls.SpeakUrl)
@@ -227,10 +227,10 @@ public sealed class AppSettings
     [JsonIgnore]
     public string EffectiveSoundModel => Fallback(SoundRoute.Model, "tts-1");
 
-    /// <summary>The voice to ask for; OpenAI's default voice stands in for an empty field.</summary>
+    /// <summary>The voice to ask for; empty lets the provider pick its own default.</summary>
     [JsonIgnore]
     public string EffectiveSoundVoice =>
-        string.IsNullOrWhiteSpace(SoundVoice) ? "alloy" : SoundVoice.Trim();
+        string.IsNullOrWhiteSpace(SoundVoice) ? "" : SoundVoice.Trim();
 
     [JsonIgnore]
     public string ProviderLabel

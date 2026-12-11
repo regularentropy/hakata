@@ -47,7 +47,7 @@ public sealed partial class ProviderRow : Observable
     [ObservableProperty] private bool extraModelsExpanded;
 
     /// <summary>What this provider's /models listing answered; the pickers offer these ids.</summary>
-    public ObservableCollection<string> Models { get; } = [];
+    public BatchObservableCollection<string> Models { get; } = [];
 
     /// <summary>One hand-entered optional model id, edited in its own box on the provider card.</summary>
     public sealed partial class ExtraModelRow : Observable
@@ -63,7 +63,7 @@ public sealed partial class ProviderRow : Observable
         [ObservableProperty] private string? id;
 
         /// <summary>The catalog the box completes against: this provider's /models ids.</summary>
-        public ObservableCollection<string> Models => owner.Models;
+        public BatchObservableCollection<string> Models => owner.Models;
 
         partial void OnIdChanged(string? value) => owner.OnExtraModelEdited();
 

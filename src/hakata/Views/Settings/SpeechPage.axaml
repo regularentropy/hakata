@@ -1,30 +1,57 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:c="using:Hakata.Controls"
-             xmlns:infra="using:Hakata.Infrastructure"
+             xmlns:conv="using:Avalonia.Data.Converters"
              xmlns:vm="using:Hakata.ViewModels"
              x:Class="Hakata.Views.Settings.SpeechPage"
              x:DataType="vm:SettingsViewModel"
              x:CompileBindings="True">
+  <UserControl.Resources>
+    <DataTemplate x:Key="SpeechProviderChoiceTemplate" x:DataType="vm:SlotsViewModel+ProviderChoice">
+      <TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis"/>
+    </DataTemplate>
+  </UserControl.Resources>
+
   <Grid RowDefinitions="Auto,*">
     <c:SettingsPageHeader Grid.Row="0"
                           Title="Speech"
                           Subtitle="Microphone transcription (/audio/transcriptions) and read-aloud (/audio/speech)."
-                          HelpExplanation="The mic button in the source toolbar posts your recording to /audio/transcriptions. The sound button in the translation toolbar posts the translation to /audio/speech and plays what comes back. Both use the provider picked in each field below, and derive the URL from it when the field is empty."/>
+                          HelpExplanation="The mic button in the source toolbar posts your recording to /audio/transcriptions. The sound button in the translation toolbar posts the translation to /audio/speech and plays what comes back. Both use the provider picked in each section below, and derive the URL from it when the override URL field is empty.">
+      <c:IconButton Classes="settings" Icon="Refresh" Label="Reload"
+                    Command="{Binding Providers.RefreshModelsCommand}"
+                    ToolTip.Tip="Load or refresh every provider's model and voice lists"
+                    AutomationProperties.Name="Reload speech models"/>
+    </c:SettingsPageHeader>
 
     <ScrollViewer Grid.Row="1" Classes="page">
       <StackPanel>
+        <ProgressBar IsIndeterminate="True" Height="3" IsVisible="{Binding Providers.ModelsLoading}"
+                     Background="Transparent" Foreground="{DynamicResource Accent}"/>
+        <TextBlock Classes="hint" Text="{Binding Providers.ModelStatus}"
+                   IsVisible="{Binding Providers.ModelStatus, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}"/>
+
         <c:SettingsSection Header="Speech to text"
                            Description="Dictation from the source toolbar microphone.">
           <StackPanel Spacing="10">
+          <c:SettingsRow Title="Provider"
+                         Description="Which provider handles transcription requests"
+                         IsVisible="{Binding Providers.HasMultipleProviders}">
+            <ComboBox x:Name="SpeechProviderBox" Width="240"
+                      ItemsSource="{Binding Slots.SpeechProviders}"
+                      SelectedItem="{Binding Slots.SpeechProviderChoice, Mode=TwoWay}"
+                      ItemTemplate="{StaticResource SpeechProviderChoiceTemplate}"
+                      AutomationProperties.Name="Speech to text provider"/>
+          </c:SettingsRow>
+
           <c:SettingsRow Title="Model"
                          Description="Leave empty to send whisper-1"
-                         HelpExplanation="Picked from the provider's audio model list when it publishes one; with more than one provider added the list reads 'provider · model' and picking one sends the mic there. OpenAI and Groq: whisper-1, gpt-4o-transcribe, whisper-large-v3-turbo. An empty field sends whisper-1.">
-            <AutoCompleteBox x:Name="SpeechModelBox" Width="240"
-                             ItemFilter="{x:Static infra:FuzzyMatch.Predicate}"
-                             Text="{Binding Slots.SpeechModelText, Mode=TwoWay}" ItemsSource="{Binding Slots.SpeechModels}"
-                             MinimumPrefixLength="0" PlaceholderText="whisper-1"
-                             AutomationProperties.Name="Speech to text model"/>
+                         ShowDivider="{Binding Providers.HasMultipleProviders}"
+                         HelpExplanation="Picked from the provider's audio model list when it publishes one, or common Whisper models. OpenAI and Groq: whisper-1, gpt-4o-transcribe, whisper-large-v3-turbo. An empty field sends whisper-1.">
+            <c:ModelPicker x:Name="SpeechModelBox" Width="240"
+                           Text="{Binding Slots.SpeechModel, Mode=TwoWay}"
+                           ItemsSource="{Binding Slots.SpeechProviderModels}"
+                           PlaceholderText="whisper-1"
+                           AutomationProperties.Name="Speech to text model"/>
           </c:SettingsRow>
 
           <c:SettingsRow Title="Transcription URL"
@@ -49,25 +76,36 @@
         <c:SettingsSection Header="Text to sound"
                            Description="Read-aloud playback from the translation toolbar.">
           <StackPanel Spacing="10">
+          <c:SettingsRow Title="Provider"
+                         Description="Which provider handles read-aloud synthesis"
+                         IsVisible="{Binding Providers.HasMultipleProviders}">
+            <ComboBox x:Name="SoundProviderBox" Width="240"
+                      ItemsSource="{Binding Slots.SoundProviders}"
+                      SelectedItem="{Binding Slots.SoundProviderChoice, Mode=TwoWay}"
+                      ItemTemplate="{StaticResource SpeechProviderChoiceTemplate}"
+                      AutomationProperties.Name="Text to sound provider"/>
+          </c:SettingsRow>
+
           <c:SettingsRow Title="Model"
-                         Description="Leave empty to send tts-1">
-            <AutoCompleteBox x:Name="SoundModelBox" Width="240"
-                             ItemFilter="{x:Static infra:FuzzyMatch.Predicate}"
-                             Text="{Binding Slots.SoundModelText, Mode=TwoWay}" ItemsSource="{Binding Slots.SoundModels}"
-                             MinimumPrefixLength="0" PlaceholderText="tts-1"
-                             ToolTip.Tip="Filled from the provider's audio model list when it publishes one (filtered to text-to-speech models), and left empty until then. OpenAI: tts-1, tts-1-hd, gpt-4o-mini-tts. An empty field sends tts-1."
-                             AutomationProperties.Name="Text to sound model"/>
+                         Description="Leave empty to send tts-1"
+                         ShowDivider="{Binding Providers.HasMultipleProviders}">
+            <c:ModelPicker x:Name="SoundModelBox" Width="240"
+                           Text="{Binding Slots.SoundModel, Mode=TwoWay}"
+                           ItemsSource="{Binding Slots.SoundProviderModels}"
+                           PlaceholderText="tts-1"
+                           ToolTip.Tip="Filled from the provider's audio model list when it publishes one, else standard TTS models (tts-1, tts-1-hd, gpt-4o-mini-tts). An empty field sends tts-1."
+                           AutomationProperties.Name="Text to sound model"/>
           </c:SettingsRow>
 
           <c:SettingsRow Title="Voice"
-                         Description="Leave empty to send alloy"
+                         Description="Leave empty to use provider default"
                          ShowDivider="True">
-            <AutoCompleteBox x:Name="SoundVoiceBox" Width="240"
-                             ItemFilter="{x:Static infra:FuzzyMatch.Predicate}"
-                             Text="{Binding SoundVoice, Mode=TwoWay}" ItemsSource="{Binding SoundVoices}"
-                             MinimumPrefixLength="0" PlaceholderText="alloy"
-                             ToolTip.Tip="The voices the provider publishes for the model on the left, with its published default filled in. A provider that publishes none (OpenAI, Groq, local servers) gets the OpenAI voice names. An empty field sends alloy."
-                             AutomationProperties.Name="Voice"/>
+            <c:ModelPicker x:Name="SoundVoiceBox" Width="240"
+                           Text="{Binding SoundVoice, Mode=TwoWay}"
+                           ItemsSource="{Binding SoundVoices}"
+                           PlaceholderText="provider default"
+                           ToolTip.Tip="The voices the provider publishes for the model above, or OpenAI voice names when no TTS catalog is published. Leave empty to use the provider's default voice."
+                           AutomationProperties.Name="Voice"/>
           </c:SettingsRow>
 
           <c:SettingsRow Title="Sound URL"

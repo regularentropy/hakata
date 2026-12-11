@@ -139,12 +139,14 @@ public sealed partial class OpenAiCompatibleProvider
         // a chat-only surface has no speech route at all, so the user can name the endpoint instead
         var url = ProviderUrls.OrOverride(settings.SoundUrl, ProviderUrls.SpeakUrl(route.BaseUrl));
         // no response_format on purpose: the provider then answers in a format its model supports, and the
-        // response says which one (a wav-only model asked for mp3 just fails)
+        // response says which one (a wav-only model asked for mp3 just fails); an empty voice omits the field
+        // so the provider uses its own default
+        var voice = settings.EffectiveSoundVoice;
         var payload = new
         {
             model = settings.EffectiveSoundModel,
             input = text,
-            voice = settings.EffectiveSoundVoice,
+            voice = voice.Length > 0 ? voice : null,
         };
         using var res = await ProviderHttp.PostAsync(http, url, ProviderHttp.JsonContent(payload), route.ApiKey, ct);
         await ProviderHttp.EnsureOk(res, ct);

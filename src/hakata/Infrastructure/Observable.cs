@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Collections.Specialized;
+using System.ComponentModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 
 namespace Hakata.Infrastructure;
@@ -38,5 +40,22 @@ public static class CollectionSync
             else if (i < collection.Count) collection.Move(at, i);
         }
         while (collection.Count > wanted.Count) collection.RemoveAt(collection.Count - 1);
+    }
+}
+
+/// <summary>
+/// An <see cref="ObservableCollection{T}"/> that can replace all items with a single Reset
+/// notification instead of firing N individual Add events for large model catalogs.
+/// </summary>
+public sealed class BatchObservableCollection<T> : ObservableCollection<T>
+{
+    public void ReplaceAll(IReadOnlyList<T> wanted)
+    {
+        CheckReentrancy();
+        Items.Clear();
+        foreach (var item in wanted) Items.Add(item);
+        OnPropertyChanged(new PropertyChangedEventArgs("Count"));
+        OnPropertyChanged(new PropertyChangedEventArgs("Item[]"));
+        OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Reset));
     }
 }

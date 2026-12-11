@@ -148,10 +148,11 @@ public partial class SelfTest
         Assert.True(ProviderUrls.AudioModelsUrl("https://api.vendor.example/v3/compat", "tts") ==
               "https://api.vendor.example/v3/audio/models?type=tts",
             "sound models url: the catalog filters by type");
-        Assert.True(new AppSettings().EffectiveSoundModel == "tts-1" && new AppSettings().EffectiveSoundVoice == "alloy",
-            "sound model: empty fields fall back to tts-1 and alloy");
-        Assert.True(new AppSettings { SoundModel = " gpt-4o-mini-tts ", SoundVoice = "nova" }.EffectiveSoundModel == "gpt-4o-mini-tts",
-            "sound model: a typed id is trimmed and sent as is");
+        Assert.True(new AppSettings().EffectiveSoundModel == "tts-1" && new AppSettings().EffectiveSoundVoice == "",
+            "sound model: empty fields fall back to tts-1 and provider default (empty voice)");
+        Assert.True(new AppSettings { SoundModel = " gpt-4o-mini-tts ", SoundVoice = " nova " }.EffectiveSoundModel == "gpt-4o-mini-tts" &&
+                    new AppSettings { SoundVoice = " nova " }.EffectiveSoundVoice == "nova",
+            "sound model: a typed id and voice are trimmed and sent as is");
 
         var wav = Wav.FromPcm(new byte[8], 16000, 1, 16);
         Assert.True(wav.Length == Wav.HeaderBytes + 8, "wav: header plus payload");
@@ -441,6 +442,13 @@ public partial class SelfTest
             Assert.True(player.LastClip is { Length: > 0 } && player.LastClip!.SequenceEqual(clip) && player.LastMime == "audio/mpeg",
                 "sound: the returned audio reaches the player with its type");
             Assert.True(!vm.Speak.IsSpeaking && vm.Status == "Playback finished", $"sound: playback ends and says so ('{vm.Status}')");
+
+            // an empty voice omits "voice" so the provider uses its own default instead of a hardcoded voice
+            settings.SoundVoice = "";
+            await vm.Speak.ToggleCommand.ExecuteAsync(null);
+            Assert.True(seenBody?.Contains("\"voice\"") == false,
+                $"sound: empty voice omits the voice field ({seenBody})");
+            settings.SoundVoice = "nova";
 
             // a chat-only base URL has no speech route: the user can name the endpoint instead
             settings.SoundUrl = prefix + "native/audio/speech";

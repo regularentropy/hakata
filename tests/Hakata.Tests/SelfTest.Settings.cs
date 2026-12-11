@@ -1869,6 +1869,480 @@ public partial class SelfTest
         Assert.Equal(2, applied);
     }
 
+    [AvaloniaFact]
+    public void ModelPickerOpenAllShowsAllItemsAndClearResetsText()
+    {
+        var picker = new Hakata.Controls.ModelPicker
+        {
+            ItemsSource = new[] { "gpt-4o", "gpt-4o-mini", "claude-3.7-sonnet" },
+            Text = "gpt-4o-mini",
+        };
+        var window = new Window { Width = 400, Height = 300, Content = picker };
+        window.Show();
+        try
+        {
+            Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            Assert.True(ReferenceEquals(picker.ItemFilter, FuzzyMatch.Predicate));
+
+            picker.OpenAll();
+            Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            Assert.True(picker.IsDropDownOpen);
+            var popup = Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(picker)
+                .OfType<Avalonia.Controls.Primitives.Popup>().FirstOrDefault();
+            var list = popup?.Child is null ? null : Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(popup.Child)
+                .OfType<ListBox>().FirstOrDefault();
+            Assert.NotNull(list);
+            var shown = list.ItemsSource?.Cast<object?>().Select(x => x?.ToString()).ToList() ?? [];
+            Assert.Equal(["gpt-4o", "gpt-4o-mini", "claude-3.7-sonnet"], shown);
+
+            // Live typing narrows the list with FuzzyMatch as usual.
+            picker.Text = "sonnet";
+            Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            var filtered = list.ItemsSource?.Cast<object?>().Select(x => x?.ToString()).ToList() ?? [];
+            Assert.Equal(["claude-3.7-sonnet"], filtered);
+
+            // Clear button resets Text back to empty.
+            var clearBtn = Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(picker)
+                .OfType<Button>()
+                .FirstOrDefault(b => Avalonia.Automation.AutomationProperties.GetName(b) == "Clear");
+            Assert.NotNull(clearBtn);
+            clearBtn.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            Assert.Equal("", picker.Text);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public void ModelPickerVirtualizesLargeCatalogs()
+    {
+        var catalog = new BatchObservableCollection<string>();
+        var items = Enumerable.Range(0, 500)
+            .Select(i => i < 480 ? $"provider/model-{i:D3}" : $"provider/very-long-model-identifier-{i:D3}")
+            .ToList();
+        var picker = new Hakata.Controls.ModelPicker { Width = 220, ItemsSource = catalog };
+        var changes = 0;
+        catalog.CollectionChanged += (_, _) => changes++;
+        catalog.ReplaceAll(items);
+        Assert.Equal(1, changes);
+
+        var window = new Window { Width = 620, Height = 480, Content = new StackPanel { Children = { picker } } };
+        window.Show();
+        try
+        {
+            Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            picker.OpenAll();
+            Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            Assert.True(picker.IsDropDownOpen);
+
+            var popup = Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(picker)
+                .OfType<Avalonia.Controls.Primitives.Popup>().FirstOrDefault();
+            var list = popup?.Child is null ? null : Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(popup.Child)
+                .OfType<ListBox>().FirstOrDefault();
+            Assert.NotNull(list);
+            var realized = Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(list).OfType<ListBoxItem>().Count();
+            Assert.True(realized > 0 && realized < 60, $"expected virtualized rows (< 60), got {realized}");
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task ProviderScopedSlotsAndSessionCache()
+    {
+        var baseA = LocalPrefix().TrimEnd('/');
+        var baseB = LocalPrefix().TrimEnd('/');
+        using var listenerA = ModelsServer(baseA + "/", "[{\"id\":\"a-one\"},{\"id\":\"a-two\"}]");
+        using var listenerB = ModelsServer(baseB + "/", "[{\"id\":\"b-one\"},{\"id\":\"b-two\"}]");
+
+        var settings = TwoProviderSettings(baseA, baseB, vendorModel: "v-def", openrouterModel: "or-def");
+        settings.Settings.Providers[0].ExtraModels = ["v-extra"];
+        using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(5) };
+        var vm = new SettingsViewModel(settings, http);
+
+        // Locally known models and fallback hints are available immediately without fetching.
+        Assert.True(vm.Providers.HasMultipleProviders);
+        Assert.Equal(["v-def", "v-extra"], vm.Slots.BasicProviderModels);
+        Assert.Equal("default: v-def", vm.Slots.BasicFallbackHint);
+        Assert.Equal(["tts-1", "tts-1-hd", "gpt-4o-mini-tts"], vm.Slots.SoundProviderModels);
+
+        // Switching Standard tier's provider updates its model list & placeholder without altering typed model.
+        vm.Slots.StandardModel = "custom-model";
+        vm.Slots.StandardProviderChoice = vm.Slots.StandardProviders.First(p => p.Value == "openrouter");
+        Assert.Equal("openrouter", vm.Slots.StandardProvider);
+        Assert.Equal("custom-model", vm.Slots.StandardModel);
+        Assert.Equal(["or-def"], vm.Slots.StandardProviderModels);
+        Assert.Equal("default: or-def", vm.Slots.StandardFallbackHint);
+
+        // Fetch catalogs, then verify a reopened dialog on the same SettingsService hydrates from session cache.
+        vm.Providers.RefreshModelsCommand.Execute(null);
+        for (var i = 0; i < 100 && vm.Providers.Rows[1].Models.Count == 0; i++) await Task.Delay(100);
+        Assert.Equal(["or-def", "b-one", "b-two"], vm.Slots.StandardProviderModels);
+
+        var reopened = new SettingsViewModel(settings, http);
+        Assert.Equal(["a-one", "a-two"], reopened.Providers.Rows[0].Models);
+        Assert.Equal(["b-one", "b-two"], reopened.Providers.Rows[1].Models);
+        Assert.True(reopened.Providers.HasLoadedAnyCatalog);
+        Assert.False(reopened.IsDirty);
+    }
+
+    [AvaloniaFact]
+    public void SoundVoiceUpdatesWhenSoundModelChanges()
+    {
+        var settings = new SettingsService(new AppSettings
+        {
+            Providers =
+            [
+                new ProviderConfig { Name = "p1", BaseUrl = "https://p1.example/v1", Model = "c1" },
+                new ProviderConfig { Name = "p2", BaseUrl = "https://p2.example/v1", Model = "c2" },
+            ],
+            SoundModel = "tts-a",
+        });
+        using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(5) };
+        var vm = new SettingsViewModel(settings, http);
+        vm.Providers.Row("p1")!.SoundCatalog =
+        [
+            new ModelListing("tts-a", null, null, Voices: ["voice-a1", "voice-a2"], DefaultVoice: "voice-a1"),
+            new ModelListing("tts-b", null, null, Voices: ["voice-b1", "voice-b2"], DefaultVoice: "voice-b2"),
+        ];
+        vm.OnCatalogsLoaded();
+        Assert.Equal("voice-a1", vm.SoundVoice);
+
+        // Switching to another published TTS model replaces the previous model's voice.
+        vm.Slots.SoundModel = "tts-b";
+        Assert.Equal("voice-b2", vm.SoundVoice);
+        Assert.Equal(["voice-b1", "voice-b2"], vm.SoundVoices);
+
+        // Switching to a provider without declared voices selects the first fallback voice ([0]).
+        vm.Slots.SoundProvider = "p2";
+        vm.Slots.SoundModel = "tts-1";
+        Assert.Equal("alloy", vm.SoundVoice);
+        Assert.Contains("alloy", vm.SoundVoices);
+
+        // Switching TTS models always selects the new model's default/[0] voice.
+        vm.SoundVoice = "nova";
+        vm.Slots.SoundModel = "tts-1-hd";
+        Assert.Equal("alloy", vm.SoundVoice);
+
+        // Reopening Settings with a saved model/voice and switching models selects the new model's default or [0].
+        var saved = new SettingsService(new AppSettings
+        {
+            Providers = [new ProviderConfig { Name = "p1", BaseUrl = "https://p1.example/v1", Model = "c1" }],
+            SoundModel = "tts-a",
+            SoundVoice = "voice-shared",
+        });
+        var vmReopened = new SettingsViewModel(saved, http);
+        vmReopened.Providers.Row("p1")!.SoundCatalog =
+        [
+            new ModelListing("tts-a", null, null, Voices: ["voice-shared", "voice-a2"], DefaultVoice: "voice-shared"),
+            new ModelListing("tts-b", null, null, Voices: ["voice-shared", "voice-b2"], DefaultVoice: "voice-b2"),
+            new ModelListing("tts-no-voices", null, null, Voices: []),
+        ];
+        vmReopened.OnCatalogsLoaded();
+        var page = new Hakata.Views.Settings.SpeechPage { DataContext = vmReopened };
+        var window = new Window { Width = 700, Height = 600, Content = page };
+        window.Show();
+        try
+        {
+            Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            var modelBox = page.FindControl<Hakata.Controls.ModelPicker>("SoundModelBox");
+            var voiceBox = page.FindControl<Hakata.Controls.ModelPicker>("SoundVoiceBox");
+            Assert.NotNull(modelBox);
+            Assert.NotNull(voiceBox);
+            Assert.Equal("voice-shared", voiceBox.Text);
+
+            // Open voice dropdown on tts-a, select a voice from the ListBox, then switch to tts-b and check realized ListBoxItems.
+            voiceBox.OpenAll();
+            Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            var popup = Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(voiceBox)
+                .OfType<Avalonia.Controls.Primitives.Popup>().FirstOrDefault();
+            var voiceList = popup?.Child is null ? null : Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(popup.Child)
+                .OfType<ListBox>().FirstOrDefault();
+            Assert.NotNull(voiceList);
+            Assert.Equal(["voice-shared", "voice-a2"], voiceList.ItemsSource?.Cast<object?>().Select(x => x?.ToString()).ToList());
+            voiceList.SelectedIndex = 1;
+            Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            voiceBox.IsDropDownOpen = false;
+            Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+
+            modelBox.Text = "tts-b";
+            Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            Assert.Equal("voice-b2", vmReopened.SoundVoice);
+            Assert.Equal("voice-b2", voiceBox.Text);
+            voiceBox.OpenAll();
+            Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            Assert.Equal(["voice-shared", "voice-b2"], voiceList.ItemsSource?.Cast<object?>().Select(x => x?.ToString()).ToList());
+            var realizedVoices = Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(voiceList)
+                .OfType<ListBoxItem>()
+                .Select(i => i.Content?.ToString() ?? (i.DataContext?.ToString() ?? ""))
+                .ToList();
+            Assert.Equal(["voice-shared", "voice-b2"], realizedVoices);
+            voiceBox.IsDropDownOpen = false;
+            Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+
+            // A catalog model with no declared voices must not show phantom OpenAI fallback voices.
+            modelBox.Text = "tts-no-voices";
+            Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            Assert.Empty(vmReopened.SoundVoices);
+            Assert.Equal("", vmReopened.SoundVoice);
+            Assert.Equal("", voiceBox.Text);
+
+            // An unlisted non-OpenAI model on a catalog-backed provider must not show phantom OpenAI voices either.
+            modelBox.Text = "custom-unlisted-tts";
+            Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            Assert.Empty(vmReopened.SoundVoices);
+            Assert.Equal("", vmReopened.SoundVoice);
+
+            // Standard OpenAI model id still gets OpenAI fallback voices.
+            modelBox.Text = "tts-1";
+            Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            Assert.Equal("alloy", vmReopened.SoundVoice);
+            Assert.Contains("alloy", vmReopened.SoundVoices);
+
+            // Clearing the model field on a catalog-backed provider without tts-1 must not invent OpenAI fallback voices.
+            modelBox.Text = "";
+            Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            Assert.Empty(vmReopened.SoundVoices);
+            Assert.Equal("", vmReopened.SoundVoice);
+
+            // Switching from a larger voice list (11 OpenAI voices) to a smaller one (2) must leave no leftover items.
+            modelBox.Text = "tts-1";
+            Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            voiceBox.OpenAll();
+            Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            voiceBox.IsDropDownOpen = false;
+            Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            modelBox.Text = "tts-b";
+            Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            voiceBox.OpenAll();
+            Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            var shrunkVoices = Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(voiceList)
+                .OfType<ListBoxItem>()
+                .Select(i => i.Content?.ToString() ?? (i.DataContext?.ToString() ?? ""))
+                .ToList();
+            Assert.Equal(["voice-shared", "voice-b2"], shrunkVoices);
+            voiceBox.IsDropDownOpen = false;
+            Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+
+            // Removing the default provider refreshes SoundVoices for the new first provider.
+            vm.Slots.SoundProvider = "";
+            vm.Slots.SoundModel = "tts-a";
+            Assert.Equal(["voice-a1", "voice-a2"], vm.SoundVoices);
+            vm.Providers.RemoveProvider(vm.Providers.Rows[0]);
+            Assert.Contains("alloy", vm.SoundVoices);
+            Assert.Equal("", vm.SoundVoice);
+
+            // A DefaultVoice outside the model's declared Voices list must be ignored in favor of Voices[0].
+            vmReopened.Providers.Row("p1")!.SoundCatalog =
+            [
+                new ModelListing("tts-bad-default", null, null, Voices: ["real-0", "real-1"], DefaultVoice: "ghost-voice"),
+            ];
+            modelBox.Text = "tts-bad-default";
+            Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            Assert.Equal(["real-0", "real-1"], vmReopened.SoundVoices);
+            Assert.Equal("real-0", vmReopened.SoundVoice);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task SettingsWindowAutoLoadsCatalogsOnOpen()
+    {
+        var prefix = LocalPrefix();
+        using var server = ModelsServer(prefix, "[{\"id\":\"auto-a\"},{\"id\":\"auto-b\"}]");
+        var dir = Path.Combine(Path.GetTempPath(), "hakata-test-" + Guid.NewGuid().ToString("n"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var settings = new SettingsService(new AppSettings
+            {
+                Providers = [new ProviderConfig { Name = "p", BaseUrl = prefix + "v1", Model = "auto-a" }],
+                SettingsTab = 1,
+            });
+            using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(5) };
+            var vm = new SettingsViewModel(settings, http);
+            var window = new SettingsWindow(vm, new History(dir));
+            window.Show();
+            try
+            {
+                for (var i = 0; i < 100 && vm.Providers.Rows[0].Models.Count == 0; i++)
+                {
+                    Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+                    await Task.Delay(50);
+                }
+                Assert.Equal(["auto-a", "auto-b"], vm.Providers.Rows[0].Models);
+                Assert.Equal(["auto-a", "auto-b"], vm.Slots.StandardProviderModels);
+                Assert.False(vm.IsDirty);
+            }
+            finally
+            {
+                window.Close();
+            }
+        }
+        finally
+        {
+            try { Directory.Delete(dir, recursive: true); } catch { }
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task DiskCatalogCacheSurvivesRestartAndRespectsTtl()
+    {
+        var prefix = LocalPrefix();
+        var calls = 0;
+        var payload = "[{\"id\":\"m1\"},{\"id\":\"m2\"}]";
+        using var server = StartMock(prefix, async ctx =>
+        {
+            try
+            {
+                ctx.Response.StatusCode = 404;
+                if (string.Equals(ctx.Request.Url?.AbsolutePath, "/v1/models", StringComparison.Ordinal))
+                {
+                    Interlocked.Increment(ref calls);
+                    ctx.Response.StatusCode = 200;
+                    ctx.Response.ContentType = "application/json";
+                    await ctx.Response.OutputStream.WriteAsync(Encoding.UTF8.GetBytes("{\"data\":" + payload + "}"));
+                }
+            }
+            catch (Exception) { }
+            finally { ctx.Response.Close(); }
+        });
+
+        await WithTempHomeAsync(async dir =>
+        {
+            const string secretKey = "sk-cache-secret-never-on-disk";
+            var app = new AppSettings
+            {
+                Providers = [new ProviderConfig { Name = "p", BaseUrl = prefix + "v1", ApiKey = secretKey, Model = "m1" }],
+                SettingsTab = 1,
+            };
+            using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(5) };
+
+            // First open fetches from network and writes models-cache.json without plaintext API key.
+            var vm1 = new SettingsViewModel(new SettingsService(app), http);
+            var w1 = new SettingsWindow(vm1, new History(dir));
+            w1.Show();
+            try
+            {
+                for (var i = 0; i < 100 && vm1.Providers.Rows[0].Models.Count == 0; i++)
+                {
+                    Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+                    await Task.Delay(50);
+                }
+                Assert.Equal(1, calls);
+                Assert.Equal(["m1", "m2"], vm1.Providers.Rows[0].Models);
+            }
+            finally { w1.Close(); }
+
+            var cacheFile = Path.Combine(dir, "models-cache.json");
+            Assert.True(File.Exists(cacheFile));
+            var cacheJson = File.ReadAllText(cacheFile);
+            Assert.DoesNotContain(secretKey, cacheJson);
+
+            // Fresh SettingsService (app restart): fresh cache hydrates immediately and skips HTTP on open.
+            var vm2 = new SettingsViewModel(new SettingsService(app), http);
+            Assert.Equal(["m1", "m2"], vm2.Providers.Rows[0].Models);
+            Assert.Equal(["m1", "m2"], vm2.Slots.StandardProviderModels);
+            Assert.False(vm2.Providers.NeedsCatalogLoad);
+            Assert.False(vm2.Providers.ShowLoadHint);
+            var w2 = new SettingsWindow(vm2, new History(dir));
+            w2.Show();
+            try
+            {
+                Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+                await Task.Delay(150);
+                Assert.Equal(1, calls);
+            }
+            finally { w2.Close(); }
+
+            // Expired cache (> 24h): stale models hydrate immediately, and SettingsWindow revalidates in background.
+            var staleTime = DateTimeOffset.UtcNow.AddHours(-25);
+            using var doc = JsonDocument.Parse(cacheJson);
+            var mutated = cacheJson.Replace(
+                doc.RootElement.GetProperty("Entries")[0].GetProperty("FetchedAtUtc").GetString()!,
+                staleTime.ToString("O"));
+            File.WriteAllText(cacheFile, mutated);
+
+            payload = "[{\"id\":\"m1\"},{\"id\":\"m2\"},{\"id\":\"m3\"}]";
+            var vm3 = new SettingsViewModel(new SettingsService(app), http);
+            Assert.Equal(["m1", "m2"], vm3.Providers.Rows[0].Models);
+            Assert.True(vm3.Providers.NeedsCatalogLoad);
+            Assert.False(vm3.Providers.ShowLoadHint);
+            var w3 = new SettingsWindow(vm3, new History(dir));
+            w3.Show();
+            try
+            {
+                for (var i = 0; i < 100 && !vm3.Providers.Rows[0].Models.Contains("m3"); i++)
+                {
+                    Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+                    await Task.Delay(50);
+                }
+                Assert.Equal(2, calls);
+                Assert.Equal(["m1", "m2", "m3"], vm3.Providers.Rows[0].Models);
+            }
+            finally { w3.Close(); }
+        });
+    }
+
+    [AvaloniaFact]
+    public void DropDownWidthStaysStableOnScroll()
+    {
+        var models = Enumerable.Range(0, 40)
+            .Select(i => i == 25
+                ? "vendor/wwwwwwwwwwwwwwwwwwwwwwwwwwww"
+                : i == 15
+                    ? "vendor/iiiiiiiiiiiiiiiiiiiiiiiiiiiiii"
+                    : $"m-{i:D2}")
+            .ToList();
+        var picker = new Hakata.Controls.ModelPicker
+        {
+            Width = 240,
+            ItemsSource = models,
+        };
+        var window = new Window { Width = 700, Height = 600, Content = new StackPanel { Children = { picker } } };
+        window.Show();
+        try
+        {
+            Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            picker.OpenAll();
+            Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            var popup = Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(picker)
+                .OfType<Avalonia.Controls.Primitives.Popup>().FirstOrDefault()!;
+            var list = Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(popup.Child!)
+                .OfType<ListBox>().FirstOrDefault()!;
+            var w0 = list.Bounds.Width;
+            var pw0 = popup.Child!.Bounds.Width;
+
+            list.ScrollIntoView(models[15]);
+            Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            var w15 = list.Bounds.Width;
+            var pw15 = popup.Child!.Bounds.Width;
+
+            list.ScrollIntoView(models[25]);
+            Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            var w25 = list.Bounds.Width;
+            var pw25 = popup.Child!.Bounds.Width;
+
+            list.ScrollIntoView(models[39]);
+            Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            var w39 = list.Bounds.Width;
+            var pw39 = popup.Child!.Bounds.Width;
+
+            Assert.True(w0 > 240 && Math.Abs(w0 - w25) < 0.5 && Math.Abs(pw0 - pw25) < 0.5 &&
+                        Math.Abs(w0 - w15) < 0.5 && Math.Abs(w0 - w39) < 0.5,
+                $"list widths: w0={w0}, w15={w15}, w25={w25}, w39={w39}; popup widths: pw0={pw0}, pw15={pw15}, pw25={pw25}, pw39={pw39}");
+        }
+        finally { window.Close(); }
+    }
+
     sealed class StubUpdates(UpdateResponse? result) : IUpdateService
     {
         public Task<UpdateResponse?> CheckForUpdates() => Task.FromResult(result);
