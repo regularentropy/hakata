@@ -1,10 +1,13 @@
 # Hakata
+
 [![Build](https://github.com/regularentropy/hakata/actions/workflows/build-self-contained.yml/badge.svg)](https://github.com/regularentropy/hakata/actions/workflows/build-self-contained.yml)
 [![Release](https://img.shields.io/github/v/release/regularentropy/hakata)](https://github.com/regularentropy/hakata/releases)
 [![.NET](https://img.shields.io/badge/.NET-10-blue.svg)]()
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](https://www.gnu.org/licenses/gpl-3.0)
 
-**A desktop text translator that runs on your own provider - any OpenAI-compatible API, your key, your bill.**
+**A desktop text translator that runs on your own provider: any OpenAI-compatible API, your key, your bill.**
+
+No forced subscriptions, no per-word pricing, no sending your text to a service you didn't choose. Point Hakata at the endpoint you already pay for and translate on your own terms.
 
 ![Hakata, dark theme](docs/screenshot-dark.png)
 
@@ -91,6 +94,8 @@ Hakata runs one instance per profile. A second launch brings the running window 
 ## Contributing
 
 Issues and pull requests are welcome on [GitHub](https://github.com/regularentropy/hakata). For a translation that went wrong, include the provider, model, language pair and text. Before sending a pull request, run the tests: `dotnet test tests/Hakata.Tests`.
+
+Pull requests require agreeing to the short [Contributor License Agreement](CLA.md): you keep full copyright to your code and public source releases stay under an OSI-approved open-source license, while giving the project flexibility for future refactoring, app store builds, and dual licensing.
 
 ## License
 
