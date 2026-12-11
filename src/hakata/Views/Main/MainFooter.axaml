@@ -18,8 +18,8 @@
         <Grid ColumnDefinitions="Auto,Auto,Auto,*" VerticalAlignment="Center" Margin="0,0,10,0">
           <TextBlock Classes="field" x:Name="CharCount" Text="{Binding CharCount}" Margin="0,0,12,0"
                      VerticalAlignment="Center"/>
-          <Button x:Name="UsageChip" Grid.Column="1" Padding="0" Margin="0,0,12,0" Background="Transparent"
-                  BorderThickness="0" VerticalAlignment="Center" AutomationProperties.Name="Set the token price"
+          <Button x:Name="UsageChip" Grid.Column="1" Classes="linkButton" Margin="0,0,12,0"
+                  VerticalAlignment="Center" AutomationProperties.Name="Set the token price"
                   ToolTip.Tip="Tokens for the request (↑) and the response (↓), and what this pass cost. Click to set the price per 1M tokens.">
             <StackPanel Orientation="Horizontal" Spacing="4">
               <TextBlock Classes="field" Text="{Binding Usage.UsageLabel}" IsVisible="{Binding Usage.HasUsage}"/>

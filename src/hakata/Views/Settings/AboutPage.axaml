@@ -29,7 +29,7 @@
               <TextBlock Classes="hint"
                          Text="Desktop text translator, wired to your own provider - any OpenAI-compatible chat completions API."/>
               <WrapPanel Orientation="Horizontal" ItemSpacing="6" LineSpacing="4" Margin="0,2,0,0">
-                <Button Background="Transparent" BorderThickness="0" Padding="0"
+                <Button Classes="linkButton"
                         IsVisible="{Binding HasRepository}" Command="{Binding OpenRepositoryCommand}"
                         ToolTip.Tip="Open the project page in your browser"
                         AutomationProperties.Name="Open the project page">
@@ -39,7 +39,7 @@
                 <TextBlock Classes="field" Text="{Binding Copyright}" VerticalAlignment="Center"/>
                 <TextBlock Classes="field" Text="·" VerticalAlignment="Center"/>
                 <TextBlock Classes="field" Text="{Binding LicenseLabel}" VerticalAlignment="Center"/>
-                <Button Background="Transparent" BorderThickness="0" Padding="0"
+                <Button Classes="linkButton"
                         Command="{Binding OpenLicenseCommand}"
                         ToolTip.Tip="Open the GNU Affero General Public License v3 page in your browser"
                         AutomationProperties.Name="Open the AGPL-3.0 license">
@@ -71,7 +71,7 @@
           <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8" IsVisible="{Binding HasUpdate}">
             <TextBlock Classes="small" Text="{Binding UpdateSummary}" VerticalAlignment="Center"
                        TextWrapping="Wrap"/>
-            <Button Grid.Column="1" Background="Transparent" BorderThickness="0" Padding="0"
+            <Button Grid.Column="1" Classes="linkButton"
                     VerticalAlignment="Center"
                     Command="{Binding ShowDetailsCommand}"
                     ToolTip.Tip="Open the update window with the release notes"

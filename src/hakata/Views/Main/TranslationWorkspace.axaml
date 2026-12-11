@@ -135,9 +135,9 @@
 
             <Border x:Name="VersionDiffPanel" Classes="card" Padding="12,10" IsVisible="{Binding VersionDiffVisible}">
               <StackPanel Spacing="8">
-                <Grid ColumnDefinitions="*,Auto">
-                  <TextBlock Text="Changes from original" Classes="title"/>
-                  <c:IconButton Grid.Column="1" Icon="Close" Classes="quiet" Padding="5,1" VerticalAlignment="Top"
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="4">
+                  <TextBlock Text="Changes from original" Classes="title" VerticalAlignment="Center"/>
+                  <c:IconButton Grid.Column="1" Icon="Close" Classes="quiet" Padding="5,1" VerticalAlignment="Center"
                                 Command="{Binding CloseVersionDiffCommand}"
                                 ToolTip.Tip="Close version diff"
                                 AutomationProperties.Name="Close version diff"/>
@@ -158,8 +158,8 @@
                 <Grid ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="4">
                   <TextBlock Text="Back-translation" Classes="title" VerticalAlignment="Center"/>
                   <ToggleButton x:Name="BackTranslationDiffToggle" Grid.Column="1" Content="Diff vs source"
+                                Classes="cardToggle"
                                 IsChecked="{Binding ShowBackTranslationDiff, Mode=TwoWay}"
-                                Padding="8,2" FontSize="11" MinHeight="0" VerticalAlignment="Center"
                                 ToolTip.Tip="Highlight differences against the source text"
                                 AutomationProperties.Name="Toggle back-translation diff"/>
                   <c:IconButton Grid.Column="2" Icon="ContentCopy" Classes="quiet" Padding="5,1" VerticalAlignment="Center"
@@ -193,8 +193,8 @@
                 <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="4">
                   <TextBlock Text="Alternative translations" Classes="title" VerticalAlignment="Center"/>
                   <ToggleButton x:Name="AlternativesDiffToggle" Grid.Column="1" Content="Diff"
+                                Classes="cardToggle"
                                 IsChecked="{Binding ShowAlternativesDiff, Mode=TwoWay}"
-                                Padding="8,2" FontSize="11" MinHeight="0" VerticalAlignment="Center"
                                 ToolTip.Tip="Highlight differences against the current translation"
                                 AutomationProperties.Name="Toggle alternatives diff"/>
                   <c:IconButton Grid.Column="2" Icon="Close" Classes="quiet" Padding="5,1" VerticalAlignment="Center"
@@ -219,11 +219,11 @@
                                        Foreground="{DynamicResource TextMuted}" IsVisible="{Binding HasExplanation}"/>
                           </StackPanel>
                           <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4" Margin="8,0,0,0" VerticalAlignment="Top">
-                            <c:IconButton Icon="Check" Padding="7,3"
+                            <c:IconButton Icon="Check"
                                           Click="OnApplyAlternative"
                                           ToolTip.Tip="Use this alternative as the translation"
                                           AutomationProperties.Name="Use this alternative"/>
-                            <c:IconButton Icon="ContentCopy" Padding="7,3"
+                            <c:IconButton Icon="ContentCopy"
                                           Click="OnCopyAlternative"
                                           ToolTip.Tip="Copy this alternative to the clipboard"
                                           AutomationProperties.Name="Copy this alternative"/>
@@ -238,9 +238,9 @@
 
             <Border x:Name="InsightsPanel" Classes="card" Padding="12,10" IsVisible="{Binding InsightsVisible}">
               <StackPanel Spacing="8">
-                <Grid ColumnDefinitions="*,Auto">
-                  <TextBlock Text="Word insights" Classes="title"/>
-                  <c:IconButton Grid.Column="1" Icon="Close" Classes="quiet" Padding="5,1" VerticalAlignment="Top"
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="4">
+                  <TextBlock Text="Word insights" Classes="title" VerticalAlignment="Center"/>
+                  <c:IconButton Grid.Column="1" Icon="Close" Classes="quiet" Padding="5,1" VerticalAlignment="Center"
                                 Command="{Binding CloseInsightsCommand}"
                                 ToolTip.Tip="Close and do not keep these in history"
                                 AutomationProperties.Name="Close word insights"/>
@@ -269,11 +269,11 @@
                                                Text="{Binding Explanation}" IsVisible="{Binding HasExplanation}"/>
                                   </StackPanel>
                                   <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4" Margin="6,0,0,0" VerticalAlignment="Top">
-                                    <c:IconButton Icon="Check" Padding="6,2"
+                                    <c:IconButton Icon="Check"
                                                   Click="OnApplyInsightVariant"
                                                   ToolTip.Tip="Apply this variant to the translation (replaces selection, or adapts the sentence naturally)"
                                                   AutomationProperties.Name="Use this variant"/>
-                                    <c:IconButton Icon="ContentCopy" Padding="6,2"
+                                    <c:IconButton Icon="ContentCopy"
                                                   Click="OnCopyAlternative"
                                                   ToolTip.Tip="Copy this variant to the clipboard"
                                                   AutomationProperties.Name="Copy this variant"/>

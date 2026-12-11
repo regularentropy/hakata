@@ -23,7 +23,7 @@
 
     <ScrollViewer Grid.Row="1" Classes="page">
       <StackPanel>
-        <Border Classes="card page" Padding="12,6">
+        <Border Classes="card page" Padding="12,10">
           <StackPanel Spacing="0">
             <TextBlock Text="No glossary rules yet." Classes="hint" Margin="4,4"
                        IsVisible="{Binding !Items.Count}"/>
@@ -32,7 +32,7 @@
                      AutomationProperties.Name="Glossary rules">
               <ListBox.Styles>
                 <Style Selector="ListBoxItem">
-                  <Setter Property="Padding" Value="8,3"/>
+                  <Setter Property="Padding" Value="10,6"/>
                   <Setter Property="MinHeight" Value="0"/>
                 </Style>
                 <Style Selector="CheckBox">
@@ -102,7 +102,7 @@
             </Grid>
 
             <WrapPanel ItemSpacing="8" LineSpacing="6">
-              <c:IconButton Classes="settings" Icon="Plus" Label="Add rule"
+              <c:IconButton Classes="settings" Icon="PlusThick" Label="Add rule"
                             Command="{Binding AddEntryCommand}"
                             ToolTip.Tip="Add a new glossary rule"
                             AutomationProperties.Name="Add glossary rule"/>

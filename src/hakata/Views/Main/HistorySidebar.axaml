@@ -19,14 +19,14 @@
       </Grid>
 
       <!-- segmented filter bar -->
-      <Border Grid.Row="1" Background="{DynamicResource WorkBg}" CornerRadius="7" Padding="2" Margin="0,8,0,8">
+      <Border Grid.Row="1" Classes="segTrack" Margin="0,8,0,8">
         <Grid ColumnDefinitions="*,*" ColumnSpacing="2">
-          <ToggleButton x:Name="AllTab" Content="History" HorizontalAlignment="Stretch"
-                        HorizontalContentAlignment="Center" Padding="6,4" CornerRadius="5" BorderThickness="0"
+          <ToggleButton x:Name="AllTab" Classes="seg" Content="History" HorizontalAlignment="Stretch"
+                        Padding="6,4"
                         IsChecked="{Binding History.IsAllFilter, Mode=OneWay}"
                         Command="{Binding History.ShowAllCommand}"/>
-          <ToggleButton x:Name="FavTab" Grid.Column="1" Content="Favorites" HorizontalAlignment="Stretch"
-                        HorizontalContentAlignment="Center" Padding="6,4" CornerRadius="5" BorderThickness="0"
+          <ToggleButton x:Name="FavTab" Grid.Column="1" Classes="seg" Content="Favorites" HorizontalAlignment="Stretch"
+                        Padding="6,4"
                         IsChecked="{Binding History.IsFavoritesFilter, Mode=OneWay}"
                         Command="{Binding History.ShowFavoritesCommand}"/>
         </Grid>

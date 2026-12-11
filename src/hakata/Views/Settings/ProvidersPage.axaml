@@ -34,7 +34,7 @@
 
     <ScrollViewer Grid.Row="1" Classes="page">
       <StackPanel>
-        <Border Classes="card" CornerRadius="10" Padding="16,12" Background="{DynamicResource PanelBg}" IsVisible="{Binding IsFirstRun}">
+        <Border Classes="card page" IsVisible="{Binding IsFirstRun}">
           <TextBlock Classes="hint"
                      Text="Paste the API link of any OpenAI-compatible provider. Its model list and default model are filled in from the link; add a key if the provider asks for one."/>
         </Border>
@@ -45,9 +45,14 @@
                    IsVisible="{Binding Providers.ModelStatus, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}"/>
 
         <ItemsControl x:Name="ProviderList" ItemsSource="{Binding Providers.Rows}">
+          <ItemsControl.ItemsPanel>
+            <ItemsPanelTemplate>
+              <StackPanel Spacing="12"/>
+            </ItemsPanelTemplate>
+          </ItemsControl.ItemsPanel>
           <ItemsControl.ItemTemplate>
             <DataTemplate x:DataType="vm:ProviderRow">
-              <Border Classes="card page" Margin="0,0,0,12">
+              <Border Classes="card page">
                 <StackPanel Spacing="10">
                   <!-- Card header row: Name + Base URL + Remove -->
                   <Grid ColumnDefinitions="*,12,*,Auto" RowDefinitions="Auto,Auto" RowSpacing="4">
@@ -103,9 +108,14 @@
                       <TextBlock Classes="hint"
                                  Text="Shown in the main window's quick model switcher and tier pickers, even if /models omits them."/>
                       <ItemsControl ItemsSource="{Binding ExtraModels}">
+                        <ItemsControl.ItemsPanel>
+                          <ItemsPanelTemplate>
+                            <StackPanel Spacing="4"/>
+                          </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
                         <ItemsControl.ItemTemplate>
                           <DataTemplate x:DataType="vm:ProviderRow+ExtraModelRow">
-                            <Grid ColumnDefinitions="*,Auto" Margin="0,0,0,4">
+                            <Grid ColumnDefinitions="*,Auto">
                               <c:ModelPicker Text="{Binding Id, Mode=TwoWay}"
                                              ItemsSource="{Binding Models}"
                                              ShowClearButton="False"
@@ -131,7 +141,7 @@
           </ItemsControl.ItemTemplate>
         </ItemsControl>
 
-        <Border Classes="card page" Margin="0,0,0,12">
+        <Border Classes="card page">
           <StackPanel Spacing="10">
             <StackPanel Orientation="Horizontal" Spacing="6">
               <ToggleButton Classes="disclosure" Padding="0,2" HorizontalAlignment="Left"
@@ -156,11 +166,12 @@
                          AutomationProperties.Name="HTTP proxy URL"/>
               </c:SettingsRow>
 
+              <Border Height="1" Background="{DynamicResource LineSoft}"/>
+
               <StackPanel Spacing="6">
-                <Border Height="1" Background="{DynamicResource LineSoft}"/>
                 <Grid ColumnDefinitions="*,Auto">
                   <StackPanel Spacing="2">
-                    <TextBlock Classes="field" Text="Custom headers"/>
+                    <TextBlock FontSize="13" FontWeight="Medium" Foreground="{DynamicResource TextMain}" Text="Custom headers"/>
                     <TextBlock Classes="hint" Text="Extra HTTP headers sent on provider requests (e.g. HTTP-Referer, X-Title)"/>
                   </StackPanel>
                   <c:IconButton Grid.Column="1" Classes="settings" Icon="PlusThick" Label="Add header"
@@ -169,9 +180,14 @@
                                 AutomationProperties.Name="Add custom header"/>
                 </Grid>
                 <ItemsControl x:Name="CustomHeadersList" ItemsSource="{Binding CustomHeaders}">
+                  <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                      <StackPanel Spacing="4"/>
+                    </ItemsPanelTemplate>
+                  </ItemsControl.ItemsPanel>
                   <ItemsControl.ItemTemplate>
                     <DataTemplate x:DataType="vm:SettingsViewModel+CustomHeaderRow">
-                      <Grid ColumnDefinitions="*,8,*,Auto" Margin="0,0,0,4">
+                      <Grid ColumnDefinitions="*,8,*,Auto">
                         <TextBox Grid.Column="0" Text="{Binding Name, Mode=TwoWay}"
                                  PlaceholderText="Header name"
                                  AutomationProperties.Name="Custom header name"/>

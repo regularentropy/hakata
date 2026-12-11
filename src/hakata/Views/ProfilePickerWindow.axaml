@@ -15,7 +15,7 @@
                            Foreground="{DynamicResource Accent}" VerticalAlignment="Center"/>
           <TextBlock x:Name="TitleText" Text="Choose profile" Classes="title" VerticalAlignment="Center"/>
         </StackPanel>
-        <TextBlock x:Name="HintText" Classes="hint" TextWrapping="Wrap"
+        <TextBlock x:Name="HintText" Classes="small muted" TextWrapping="Wrap"
                    Text="Select a workspace to open for this session."/>
       </StackPanel>
 

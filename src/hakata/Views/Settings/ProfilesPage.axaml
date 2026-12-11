@@ -37,16 +37,10 @@
         </Border>
 
         <!-- Workspaces list card -->
-        <Border Classes="card page" Padding="12,6">
+        <Border Classes="card page" Padding="12,10">
           <ListBox x:Name="ProfileList" ItemsSource="{Binding Rows}" SelectedItem="{Binding Selected, Mode=TwoWay}"
                    MaxHeight="260" DoubleTapped="OnProfileDoubleTapped"
                    AutomationProperties.Name="Profiles">
-            <ListBox.Styles>
-              <Style Selector="ListBoxItem">
-                <Setter Property="Padding" Value="8,4"/>
-                <Setter Property="MinHeight" Value="0"/>
-              </Style>
-            </ListBox.Styles>
             <ListBox.ItemTemplate>
               <DataTemplate x:DataType="vm:ProfilesViewModel+ProfileRow">
                 <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
@@ -211,7 +205,7 @@
                             IsEnabled="{Binding CanModifySelected}"
                             ToolTip.Tip="Rename the selected profile"
                             AutomationProperties.Name="Rename profile"/>
-              <c:IconButton Classes="settings" Grid.Column="2" Icon="DeleteOutline" Label="{Binding DeleteText}"
+              <c:IconButton Classes="settings" Grid.Column="2" Icon="Delete" Label="{Binding DeleteText}"
                             Command="{Binding DeleteCommand}"
                             IsEnabled="{Binding CanDeleteSelected}"
                             Classes.armed="{Binding DeleteArmed}"

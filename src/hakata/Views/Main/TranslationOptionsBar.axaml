@@ -19,7 +19,7 @@
                          SelectedItem="{Binding SourceSelected, Mode=TwoWay}"
                          AutomationProperties.Name="Source language">
           <AutoCompleteBox.InnerRightContent>
-            <mi:MaterialIcon Kind="MenuDown" IconSize="16" IsHitTestVisible="False"
+            <mi:MaterialIcon Kind="MenuDown" IconSize="16" IsHitTestVisible="False" Margin="0,0,6,0"
                              Foreground="{DynamicResource TextMuted}"/>
           </AutoCompleteBox.InnerRightContent>
         </AutoCompleteBox>
@@ -34,7 +34,7 @@
                          SelectedItem="{Binding TargetSelected, Mode=TwoWay}"
                          AutomationProperties.Name="Target language">
           <AutoCompleteBox.InnerRightContent>
-            <mi:MaterialIcon Kind="MenuDown" IconSize="16" IsHitTestVisible="False"
+            <mi:MaterialIcon Kind="MenuDown" IconSize="16" IsHitTestVisible="False" Margin="0,0,6,0"
                              Foreground="{DynamicResource TextMuted}"/>
           </AutoCompleteBox.InnerRightContent>
         </AutoCompleteBox>
@@ -45,19 +45,19 @@
       <!-- quality tiers + options disclosure -->
       <WrapPanel ItemSpacing="8">
         <TextBlock Classes="field" Text="Quality" VerticalAlignment="Center"/>
-        <Border Background="{DynamicResource WorkBg}" CornerRadius="7" Padding="2">
+        <Border Classes="segTrack">
           <StackPanel Orientation="Horizontal" Spacing="2">
-            <ToggleButton x:Name="BasicTier" Content="Basic" Padding="10,4" CornerRadius="5" BorderThickness="0"
+            <ToggleButton x:Name="BasicTier" Classes="seg" Content="Basic"
                           Command="{Binding Chrome.SelectBasicTierCommand}"
                           IsChecked="{Binding Chrome.IsBasicTier, Mode=OneWay}"
                           AutomationProperties.Name="Quality: Basic"
                           ToolTip.Tip="Fast, everyday translations: ideal for getting the gist quickly."/>
-            <ToggleButton x:Name="StandardTier" Content="Standard" Padding="10,4" CornerRadius="5" BorderThickness="0"
+            <ToggleButton x:Name="StandardTier" Classes="seg" Content="Standard"
                           Command="{Binding Chrome.SelectStandardTierCommand}"
                           IsChecked="{Binding Chrome.IsStandardTier, Mode=OneWay}"
                           AutomationProperties.Name="Quality: Standard"
                           ToolTip.Tip="Accurate translations with natural phrasing, delivered fast."/>
-            <ToggleButton x:Name="BestTier" Content="Best" Padding="10,4" CornerRadius="5" BorderThickness="0"
+            <ToggleButton x:Name="BestTier" Classes="seg" Content="Best"
                           Command="{Binding Chrome.SelectBestTierCommand}"
                           IsChecked="{Binding Chrome.IsBestTier, Mode=OneWay}"
                           AutomationProperties.Name="Quality: Best"
@@ -112,7 +112,7 @@
         <WrapPanel ItemSpacing="10" LineSpacing="5">
           <StackPanel Classes="optGroup">
             <TextBlock Classes="field" Text="Formality" VerticalAlignment="Center"/>
-            <Border Background="{DynamicResource WorkBg}" CornerRadius="6" Padding="2">
+            <Border Classes="segTrack" CornerRadius="6">
               <StackPanel Orientation="Horizontal" Spacing="2">
                 <RadioButton Classes="seg" Content="Default"
                              AutomationProperties.Name="Formality: default"
@@ -132,7 +132,7 @@
 
           <StackPanel Classes="optGroup">
             <TextBlock Classes="field" Text="Complexity" VerticalAlignment="Center"/>
-            <Border Background="{DynamicResource WorkBg}" CornerRadius="6" Padding="2">
+            <Border Classes="segTrack" CornerRadius="6">
               <StackPanel Orientation="Horizontal" Spacing="2">
                 <RadioButton Classes="seg" Content="Simple"
                              AutomationProperties.Name="Complexity: simple"
@@ -152,7 +152,7 @@
 
           <StackPanel Classes="optGroup">
             <TextBlock Classes="field" Text="Style" VerticalAlignment="Center"/>
-            <Border Background="{DynamicResource WorkBg}" CornerRadius="6" Padding="2">
+            <Border Classes="segTrack" CornerRadius="6">
               <StackPanel Orientation="Horizontal" Spacing="2">
                 <RadioButton Classes="seg" Content="Natural"
                              AutomationProperties.Name="Style: natural"

@@ -34,8 +34,8 @@
                     <SolidColorBrush x:Key="Line" Color="#E5E5E5"/>
                     <SolidColorBrush x:Key="LineSoft" Color="#EFEFEF"/>
                     <SolidColorBrush x:Key="TextMain" Color="#18181B"/>
-                    <SolidColorBrush x:Key="TextMuted" Color="#52525B"/>
-                    <SolidColorBrush x:Key="TextFaint" Color="#6E6E76"/>
+                    <SolidColorBrush x:Key="TextMuted" Color="#3F3F46"/>
+                    <SolidColorBrush x:Key="TextFaint" Color="#52525B"/>
                     <SolidColorBrush x:Key="ControlBg" Color="#F4F4F5"/>
                     <SolidColorBrush x:Key="ChipBg" Color="#F4F4F5"/>
                     <SolidColorBrush x:Key="Accent" Color="#F5C518"/>
@@ -119,6 +119,7 @@
             <Setter Property="Background" Value="Transparent"/>
             <Setter Property="BorderThickness" Value="0"/>
             <Setter Property="Padding" Value="8,0,0,0"/>
+            <Setter Property="FontSize" Value="13"/>
         </Style>
         <Style Selector="CheckBox /template/ ContentPresenter">
             <Setter Property="Background" Value="Transparent"/>
@@ -145,6 +146,7 @@
         <Style Selector="ComboBox">
             <Setter Property="Background" Value="{DynamicResource PageBg}"/>
             <Setter Property="Foreground" Value="{DynamicResource TextMain}"/>
+            <Setter Property="PlaceholderForeground" Value="{DynamicResource TextFaint}"/>
             <Setter Property="BorderBrush" Value="{DynamicResource Line}"/>
             <Setter Property="BorderThickness" Value="1"/>
             <Setter Property="CornerRadius" Value="6"/>
@@ -183,6 +185,7 @@
         <Style Selector="TextBox">
             <Setter Property="Background" Value="{DynamicResource PageBg}"/>
             <Setter Property="Foreground" Value="{DynamicResource TextMain}"/>
+            <Setter Property="PlaceholderForeground" Value="{DynamicResource TextFaint}"/>
             <Setter Property="BorderBrush" Value="{DynamicResource Line}"/>
             <Setter Property="BorderThickness" Value="1"/>
             <Setter Property="CornerRadius" Value="6"/>
@@ -226,7 +229,14 @@
         <Style Selector="RadioButton.pill:checked /template/ ContentPresenter">
             <Setter Property="TextBlock.Foreground" Value="{DynamicResource AccentText}"/>
         </Style>
-        <!-- segmented control option inside a WorkBg track: borderless until selected -->
+        <!-- segmented control track and options: ControlBg surface with Line border for contrast in both themes -->
+        <Style Selector="Border.segTrack">
+            <Setter Property="Background" Value="{DynamicResource ControlBg}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource Line}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="CornerRadius" Value="7"/>
+            <Setter Property="Padding" Value="2"/>
+        </Style>
         <Style Selector="RadioButton.seg">
             <Setter Property="FontSize" Value="12"/>
             <Setter Property="Foreground" Value="{DynamicResource TextMuted}"/>
@@ -246,11 +256,14 @@
                 </ControlTemplate>
             </Setter>
         </Style>
+        <Style Selector="RadioButton.seg:pointerover">
+            <Setter Property="Foreground" Value="{DynamicResource TextMain}"/>
+        </Style>
         <Style Selector="RadioButton.seg:pointerover /template/ Border#Seg">
-            <Setter Property="Background" Value="{DynamicResource LineSoft}"/>
+            <Setter Property="Background" Value="{DynamicResource Line}"/>
         </Style>
         <Style Selector="RadioButton.seg:pressed /template/ Border#Seg">
-            <Setter Property="Background" Value="{DynamicResource LineSoft}"/>
+            <Setter Property="Background" Value="{DynamicResource Line}"/>
         </Style>
         <Style Selector="RadioButton.seg:checked">
             <Setter Property="Foreground" Value="{DynamicResource AccentText}"/>
@@ -267,11 +280,75 @@
         <Style Selector="RadioButton.seg:checked /template/ ContentPresenter">
             <Setter Property="TextBlock.Foreground" Value="{DynamicResource AccentText}"/>
         </Style>
+        <!-- ToggleButton-based segmented controls inside a segTrack (Quality, History filter, Wording style) -->
+        <Style Selector="ToggleButton.seg">
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextMuted}"/>
+            <Setter Property="Padding" Value="10,4"/>
+            <Setter Property="CornerRadius" Value="5"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="HorizontalContentAlignment" Value="Center"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+            <Setter Property="Template">
+                <ControlTemplate>
+                    <Border Name="Seg" Background="Transparent"
+                            CornerRadius="{TemplateBinding CornerRadius}"
+                            Padding="{TemplateBinding Padding}">
+                        <ContentPresenter Name="PART_ContentPresenter" Content="{TemplateBinding Content}"
+                                          ContentTemplate="{TemplateBinding ContentTemplate}"
+                                          VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
+                                          HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"/>
+                    </Border>
+                </ControlTemplate>
+            </Setter>
+        </Style>
+        <Style Selector="ToggleButton.seg:pointerover">
+            <Setter Property="Foreground" Value="{DynamicResource TextMain}"/>
+        </Style>
+        <Style Selector="ToggleButton.seg:pointerover /template/ Border#Seg">
+            <Setter Property="Background" Value="{DynamicResource Line}"/>
+        </Style>
+        <Style Selector="ToggleButton.seg:pressed /template/ Border#Seg">
+            <Setter Property="Background" Value="{DynamicResource Line}"/>
+        </Style>
+        <Style Selector="ToggleButton.seg:checked">
+            <Setter Property="Foreground" Value="{DynamicResource AccentText}"/>
+        </Style>
+        <Style Selector="ToggleButton.seg:checked /template/ Border#Seg">
+            <Setter Property="Background" Value="{DynamicResource Accent}"/>
+        </Style>
+        <Style Selector="ToggleButton.seg:checked:pointerover /template/ Border#Seg">
+            <Setter Property="Background" Value="{DynamicResource Accent}"/>
+        </Style>
+        <Style Selector="ToggleButton.seg:checked:pressed /template/ Border#Seg">
+            <Setter Property="Background" Value="{DynamicResource Accent}"/>
+        </Style>
+        <Style Selector="ToggleButton.seg /template/ ContentPresenter#PART_ContentPresenter,
+                         ToggleButton.seg:checked /template/ ContentPresenter#PART_ContentPresenter,
+                         ToggleButton.seg:checked:pointerover /template/ ContentPresenter#PART_ContentPresenter,
+                         ToggleButton.seg:checked:pressed /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="Transparent"/>
+        </Style>
+        <Style Selector="ToggleButton.seg:checked /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="TextBlock.Foreground" Value="{DynamicResource AccentText}"/>
+        </Style>
+        <!-- compact diff toggle inside translation result cards -->
+        <Style Selector="ToggleButton.cardToggle">
+            <Setter Property="Padding" Value="8,2"/>
+            <Setter Property="FontSize" Value="11"/>
+            <Setter Property="MinHeight" Value="0"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+        </Style>
         <!-- the settings dialog's section rail is a TabControl, not a stack of buttons: it keeps the
              keyboard and selection behaviour of a tab strip with the look of a nav list -->
-        <!-- a button that sets its own accent brushes loses the theme's disabled look, so dim it here -->
+        <!-- a button that sets its own accent brushes loses the theme's disabled look, so dim it here without double-fading against Fluent's disabled foreground -->
         <Style Selector="c|IconButton:disabled">
-            <Setter Property="Opacity" Value="0.45"/>
+            <Setter Property="Opacity" Value="0.7"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextFaint}"/>
+        </Style>
+        <Style Selector="c|IconButton:disabled /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="TextBlock.Foreground" Value="{DynamicResource TextFaint}"/>
         </Style>
         <Style Selector="c|IconButton.quiet">
             <Setter Property="Background" Value="Transparent"/>
@@ -689,6 +766,20 @@
             <Setter Property="Foreground" Value="{DynamicResource TextMuted}"/>
             <Setter Property="TextDecorations" Value="Underline"/>
             <Setter Property="Cursor" Value="Hand"/>
+        </Style>
+        <Style Selector=":is(Button).linkButton">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Padding" Value="0"/>
+            <Setter Property="MinHeight" Value="0"/>
+            <Setter Property="Cursor" Value="Hand"/>
+        </Style>
+        <Style Selector=":is(Button).linkButton:pointerover /template/ ContentPresenter#PART_ContentPresenter,
+                         :is(Button).linkButton:pressed /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="Transparent"/>
+        </Style>
+        <Style Selector=":is(Button).linkButton:pointerover TextBlock.link">
+            <Setter Property="Foreground" Value="{DynamicResource TextMain}"/>
         </Style>
         <!-- the bordered panel the result cards and the settings pages build on -->
         <Style Selector="Border.card">

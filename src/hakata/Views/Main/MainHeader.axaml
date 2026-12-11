@@ -53,6 +53,7 @@
                     </ItemsControl.ItemTemplate>
                   </ItemsControl>
                 </ScrollViewer>
+                <Border Height="1" Background="{DynamicResource LineSoft}" Margin="4,4"/>
                 <Button Classes="menuRow" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
                         Click="OnSettings" Content="Provider &amp; models in Settings…"/>
               </StackPanel>

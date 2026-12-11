@@ -508,4 +508,91 @@ public class UiTests : SelfTestBase
 
         window.Close();
     }
+
+    [AvaloniaFact]
+    public void SegmentedControlsShareTrackStyle()
+    {
+        using var services = AppServices.Create();
+        var main = services.GetRequiredService<MainWindow>();
+        main.Show();
+        Pump(10);
+
+        var basic = main.FindControl<Hakata.Views.Main.TranslationOptionsBar>("OptionsBarView")?
+            .FindControl<ToggleButton>("BasicTier");
+        var standard = main.FindControl<Hakata.Views.Main.TranslationOptionsBar>("OptionsBarView")?
+            .FindControl<ToggleButton>("StandardTier");
+        var allTab = main.FindControl<Hakata.Views.Main.HistorySidebar>("SidebarView")?
+            .FindControl<ToggleButton>("AllTab");
+        var favTab = main.FindControl<Hakata.Views.Main.HistorySidebar>("SidebarView")?
+            .FindControl<ToggleButton>("FavTab");
+
+        Assert.NotNull(basic);
+        Assert.NotNull(standard);
+        Assert.NotNull(allTab);
+        Assert.NotNull(favTab);
+
+        var basicSeg = VisualExtensions.GetVisualDescendants(basic!).OfType<Border>().FirstOrDefault(b => b.Name == "Seg");
+        var standardSeg = VisualExtensions.GetVisualDescendants(standard!).OfType<Border>().FirstOrDefault(b => b.Name == "Seg");
+        var allSeg = VisualExtensions.GetVisualDescendants(allTab!).OfType<Border>().FirstOrDefault(b => b.Name == "Seg");
+        var favSeg = VisualExtensions.GetVisualDescendants(favTab!).OfType<Border>().FirstOrDefault(b => b.Name == "Seg");
+
+        Assert.NotNull(basicSeg);
+        Assert.NotNull(standardSeg);
+        Assert.NotNull(allSeg);
+        Assert.NotNull(favSeg);
+
+        var accent = Application.Current!.Resources.TryGetResource("Accent", main.ActualThemeVariant, out var res)
+            ? (res as ISolidColorBrush)?.Color
+            : null;
+        Assert.NotNull(accent);
+        Assert.Equal(Colors.Transparent, (basicSeg!.Background as ISolidColorBrush)?.Color);
+        Assert.Equal(accent, (standardSeg!.Background as ISolidColorBrush)?.Color);
+        Assert.Equal(accent, (allSeg!.Background as ISolidColorBrush)?.Color);
+        Assert.Equal(Colors.Transparent, (favSeg!.Background as ISolidColorBrush)?.Color);
+
+        var darkControlBg = Application.Current!.Resources.TryGetResource("ControlBg", Avalonia.Styling.ThemeVariant.Dark, out var ctrlRes)
+            ? (ctrlRes as ISolidColorBrush)?.Color
+            : null;
+        var darkWorkBg = Application.Current!.Resources.TryGetResource("WorkBg", Avalonia.Styling.ThemeVariant.Dark, out var workRes)
+            ? (workRes as ISolidColorBrush)?.Color
+            : null;
+        Assert.NotNull(darkControlBg);
+        Assert.NotNull(darkWorkBg);
+        Assert.NotEqual(darkWorkBg, darkControlBg);
+        var tracks = VisualExtensions.GetVisualDescendants(main).OfType<Border>().Where(b => b.Classes.Contains("segTrack")).ToList();
+        Assert.True(tracks.Count >= 2);
+        var oldTheme = Application.Current.RequestedThemeVariant;
+        Application.Current.RequestedThemeVariant = Avalonia.Styling.ThemeVariant.Dark;
+        try
+        {
+            Pump(4);
+            Assert.All(tracks, t => Assert.Equal(darkControlBg, (t.Background as ISolidColorBrush)?.Color));
+        }
+        finally
+        {
+            Application.Current.RequestedThemeVariant = oldTheme;
+        }
+        main.Close();
+
+        var settings = services.GetRequiredService<SettingsWindow>();
+        settings.Show();
+        Pump(10);
+        var tabs = VisualExtensions.GetVisualDescendants(settings).OfType<TabControl>().FirstOrDefault();
+        if (tabs is not null) tabs.SelectedIndex = 1; // ModelsPage
+        Pump(8);
+
+        var exact = settings.FindControl<Hakata.Views.Settings.ModelsPage>("ModelsPageView")?
+            .FindControl<ToggleButton>("ExactFidelityBtn");
+        var balanced = settings.FindControl<Hakata.Views.Settings.ModelsPage>("ModelsPageView")?
+            .FindControl<ToggleButton>("BalancedFidelityBtn");
+        Assert.NotNull(exact);
+        Assert.NotNull(balanced);
+        var exactSeg = VisualExtensions.GetVisualDescendants(exact!).OfType<Border>().FirstOrDefault(b => b.Name == "Seg");
+        var balancedSeg = VisualExtensions.GetVisualDescendants(balanced!).OfType<Border>().FirstOrDefault(b => b.Name == "Seg");
+        Assert.NotNull(exactSeg);
+        Assert.NotNull(balancedSeg);
+        Assert.Equal(Colors.Transparent, (exactSeg!.Background as ISolidColorBrush)?.Color);
+        Assert.Equal(accent, (balancedSeg!.Background as ISolidColorBrush)?.Color);
+        settings.Close();
+    }
 }

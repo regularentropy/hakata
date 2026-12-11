@@ -150,24 +150,24 @@
                          Description="Balanced (0.2) is recommended for most translations"
                          HelpExplanation="Controls how literal vs. creative the translation is (model temperature). Exact (0.0) stays as close and consistent as possible; Balanced (0.2, default) works best for most translations; Natural (0.6) and Creative (1.0) allow freer phrasing. Ignored by reasoning models.">
             <StackPanel Spacing="4">
-              <Border Background="{DynamicResource WorkBg}" CornerRadius="7" Padding="2" HorizontalAlignment="Left">
+              <Border Classes="segTrack" HorizontalAlignment="Left">
                 <StackPanel Orientation="Horizontal" Spacing="2">
-                  <ToggleButton x:Name="ExactFidelityBtn" Content="Exact" Padding="12,5" CornerRadius="5" BorderThickness="0"
+                  <ToggleButton x:Name="ExactFidelityBtn" Classes="seg" Content="Exact" Padding="12,5"
                                 Command="{Binding SelectExactFidelityCommand}"
                                 IsChecked="{Binding IsExactFidelity, Mode=OneWay}"
                                 ToolTip.Tip="Most literal and consistent wording (0.0)"
                                 AutomationProperties.Name="Wording style: Exact"/>
-                  <ToggleButton x:Name="BalancedFidelityBtn" Content="Balanced" Padding="12,5" CornerRadius="5" BorderThickness="0"
+                  <ToggleButton x:Name="BalancedFidelityBtn" Classes="seg" Content="Balanced" Padding="12,5"
                                 Command="{Binding SelectBalancedFidelityCommand}"
                                 IsChecked="{Binding IsBalancedFidelity, Mode=OneWay}"
                                 ToolTip.Tip="Accurate with natural phrasing (0.2, default)"
                                 AutomationProperties.Name="Wording style: Balanced"/>
-                  <ToggleButton x:Name="NaturalFidelityBtn" Content="Natural" Padding="12,5" CornerRadius="5" BorderThickness="0"
+                  <ToggleButton x:Name="NaturalFidelityBtn" Classes="seg" Content="Natural" Padding="12,5"
                                 Command="{Binding SelectNaturalFidelityCommand}"
                                 IsChecked="{Binding IsNaturalFidelity, Mode=OneWay}"
                                 ToolTip.Tip="Freer, more idiomatic phrasing (0.6)"
                                 AutomationProperties.Name="Wording style: Natural"/>
-                  <ToggleButton x:Name="CreativeFidelityBtn" Content="Creative" Padding="12,5" CornerRadius="5" BorderThickness="0"
+                  <ToggleButton x:Name="CreativeFidelityBtn" Classes="seg" Content="Creative" Padding="12,5"
                                 Command="{Binding SelectCreativeFidelityCommand}"
                                 IsChecked="{Binding IsCreativeFidelity, Mode=OneWay}"
                                 ToolTip.Tip="Varied and expressive phrasing (1.0)"
