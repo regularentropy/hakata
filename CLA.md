@@ -19,7 +19,7 @@ the steward of the Hakata project ("Project").
    royalty-free, transferable license to use, reproduce, modify, adapt,
    create derivative works of, publicly display, distribute, and
    sublicense your Contribution under the Project's open-source license
-   (currently GPLv3) or any other license terms, including proprietary
+   (currently AGPLv3) or any other license terms, including proprietary
    ones, subject to Section 5.
 
 4. Patent license. You grant Maintainer and recipients of the Project a

@@ -11,7 +11,7 @@
     <AssemblyName>hakata</AssemblyName>
     <!-- the About page and the update check read this number, so a release bumps one value -->
     <Version>1.2.0</Version>
-    <PackageLicenseExpression>GPL-3.0-or-later</PackageLicenseExpression>
+    <PackageLicenseExpression>AGPL-3.0-or-later</PackageLicenseExpression>
 	  
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Assets/app.ico</ApplicationIcon>

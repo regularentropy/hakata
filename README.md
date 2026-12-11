@@ -3,7 +3,7 @@
 [![Build](https://github.com/regularentropy/hakata/actions/workflows/build-self-contained.yml/badge.svg)](https://github.com/regularentropy/hakata/actions/workflows/build-self-contained.yml)
 [![Release](https://img.shields.io/github/v/release/regularentropy/hakata)](https://github.com/regularentropy/hakata/releases)
 [![.NET](https://img.shields.io/badge/.NET-10-blue.svg)]()
-[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](https://www.gnu.org/licenses/gpl-3.0)
+[![License: AGPL v3](https://img.shields.io/badge/License-AGPLv3-blue.svg)](https://www.gnu.org/licenses/agpl-3.0)
 
 **A desktop text translator that runs on your own provider: any OpenAI-compatible API, your key, your bill.**
 
@@ -99,6 +99,6 @@ Pull requests require agreeing to the short [Contributor License Agreement](CLA.
 
 ## License
 
-[GPLv3](LICENSE) © 2026 [regularentropy](https://github.com/regularentropy) ([website](https://regularentropy.github.io/))
+[AGPLv3](LICENSE) © 2026 [regularentropy](https://github.com/regularentropy) ([website](https://regularentropy.github.io/))
 
 Third-party components keep their own licenses: Avalonia, CommunityToolkit.Mvvm, Material.Icons.Avalonia, Markdown.Avalonia, Microsoft.EntityFrameworkCore.Sqlite, Microsoft.Extensions.DependencyInjection and NAudio are MIT; SQLite itself is public domain.

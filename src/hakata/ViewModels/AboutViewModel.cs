@@ -43,8 +43,8 @@ public sealed partial class AboutViewModel : Observable
     public string SoftwareName => metadata.Title;
     public string VersionLabel => "v" + metadata.Version;
 
-    /// <summary>Stated on the page, as GPLv3 asks of a program that shows its own about box.</summary>
-    public string LicenseLabel => "GPL-3.0-or-later";
+    /// <summary>Stated on the page, as AGPLv3 asks of a program that shows its own about box.</summary>
+    public string LicenseLabel => "AGPL-3.0-or-later";
 
     /// <summary>© year holder, the holder being the project file's Company.</summary>
     public string Copyright => $"© {DateTime.Now.Year} {metadata.Author}";
@@ -115,7 +115,7 @@ public sealed partial class AboutViewModel : Observable
     void OpenRepository() => Open(metadata.RepositoryLink);
 
     [RelayCommand]
-    void OpenLicense() => Open("https://www.gnu.org/licenses/gpl-3.0.html");
+    void OpenLicense() => Open("https://www.gnu.org/licenses/agpl-3.0.html");
 
     void Open(string? url)
     {

@@ -41,8 +41,8 @@
                 <TextBlock Classes="field" Text="{Binding LicenseLabel}" VerticalAlignment="Center"/>
                 <Button Background="Transparent" BorderThickness="0" Padding="0"
                         Command="{Binding OpenLicenseCommand}"
-                        ToolTip.Tip="Open the GNU General Public License v3 page in your browser"
-                        AutomationProperties.Name="Open the GPL-3.0 license">
+                        ToolTip.Tip="Open the GNU Affero General Public License v3 page in your browser"
+                        AutomationProperties.Name="Open the AGPL-3.0 license">
                   <TextBlock Classes="link" Text="License"/>
                 </Button>
               </WrapPanel>
