@@ -213,7 +213,7 @@ jobs:
           tag="v$ver"
           existing=$(gh api "/repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq ".[] | select(.tag_name == \"$tag\") | .id")
           if [ -z "$existing" ]; then
-            gh api -X POST "/repos/$GITHUB_REPOSITORY/releases" -f tag_name="$tag" -f name="$tag" -F draft=true -f make_latest=false
+            gh api -X POST "/repos/$GITHUB_REPOSITORY/releases" -f tag_name="$tag" -f name="$tag" -f target_commitish="$GITHUB_SHA" -F draft=true -f make_latest=false
           fi
-          gh release upload "$tag" ./release-files/* --clobber
+          gh release upload "$tag" ./release-files/* --clobber --repo "$GITHUB_REPOSITORY"
 # NOTE: touched to force GitHub to re-register this workflow; drop this line once it shows in the Actions tab.
