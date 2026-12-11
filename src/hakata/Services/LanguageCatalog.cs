@@ -18,16 +18,24 @@ public static class LanguageCatalog
             if (e.From != "auto") counts[e.From] = counts.GetValueOrDefault(e.From) + 1;
         }
 
-        var list = new List<LangItem>();
+        var list = new List<LangItem>(Languages.All.Length + (includeAuto ? 2 : 0));
         if (includeAuto)
         {
             list.Add(new LangItem("auto", "Detect Language"));
             list.Add(new LangItem("url", "Website URL")); // source-only: never offered as a target
         }
-        list.AddRange(Languages.All
-            .Select(l => new LangItem(l.Iso, l.Name))
-            .OrderByDescending(l => counts.GetValueOrDefault(l.Iso))
-            .ThenBy(l => l.Name, StringComparer.OrdinalIgnoreCase));
+        var items = new (LangItem Item, int Count)[Languages.All.Length];
+        for (var i = 0; i < Languages.All.Length; i++)
+        {
+            var (iso, name) = Languages.All[i];
+            items[i] = (new LangItem(iso, name), counts.GetValueOrDefault(iso));
+        }
+        Array.Sort(items, static (a, b) =>
+        {
+            var cmp = b.Count.CompareTo(a.Count);
+            return cmp != 0 ? cmp : StringComparer.OrdinalIgnoreCase.Compare(a.Item.Name, b.Item.Name);
+        });
+        foreach (var (item, _) in items) list.Add(item);
         return list;
     }
 
@@ -45,8 +53,13 @@ public static class LanguageCatalog
     {
         var trimmed = text?.Trim() ?? "";
         if (trimmed.Length == 0) return null;
-        return items.FirstOrDefault(l =>
-            string.Equals(l.Name, trimmed, StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(l.Iso, trimmed, StringComparison.OrdinalIgnoreCase));
+        for (var i = 0; i < items.Count; i++)
+        {
+            var l = items[i];
+            if (string.Equals(l.Name, trimmed, StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(l.Iso, trimmed, StringComparison.OrdinalIgnoreCase))
+                return l;
+        }
+        return null;
     }
 }

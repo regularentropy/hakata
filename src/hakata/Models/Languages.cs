@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Frozen;
+using System.Collections.Generic;
 namespace Hakata.Models;
 
 /// <summary>ISO-639 codes and display names offered by the language pickers.</summary>
@@ -393,6 +395,9 @@ public static class Languages
         ("zu", "Zulu"),
     ];
 
+    static readonly FrozenDictionary<string, string> ByIso =
+        All.ToFrozenDictionary(l => l.Iso, l => l.Name, StringComparer.Ordinal);
+
     public static string NameOf(string? iso) =>
-        string.IsNullOrEmpty(iso) ? "" : Array.Find(All, l => l.Iso == iso).Name ?? iso;
+        string.IsNullOrEmpty(iso) ? "" : ByIso.GetValueOrDefault(iso, iso);
 }

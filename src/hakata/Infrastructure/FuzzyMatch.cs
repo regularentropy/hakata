@@ -13,6 +13,8 @@ public static class FuzzyMatch
     const int StackLimit = 256;
 
     [ThreadStatic] internal static bool ShowAll;
+    [ThreadStatic] static string? cachedSearchRaw;
+    [ThreadStatic] static string? cachedSearchNorm;
 
     /// <summary>The predicate as a value, so XAML can assign it: <c>ItemFilter="{x:Static infra:FuzzyMatch.Predicate}"</c>.</summary>
     public static readonly AutoCompleteFilterPredicate<object?> Predicate =
@@ -23,25 +25,21 @@ public static class FuzzyMatch
     {
         if (string.IsNullOrEmpty(search)) return true;
 
-        char[]? queryPool = null;
-        Span<char> queryBuf = search.Length <= StackLimit
-            ? stackalloc char[StackLimit]
-            : (queryPool = ArrayPool<char>.Shared.Rent(search.Length));
+        var normQuery = GetNormalizedQuery(search);
+        if (normQuery.Length == 0) return true;
+        var query = normQuery.AsSpan();
+
+        var rawName = item?.ToString();
+        if (string.IsNullOrEmpty(rawName)) return false;
+
         char[]? namePool = null;
         try
         {
-            var queryLen = Normalize(search, queryBuf);
-            if (queryLen == 0) return true;
-            var query = queryBuf[..queryLen];
-
-            var rawName = item?.ToString();
-            if (string.IsNullOrEmpty(rawName)) return false;
-
             Span<char> nameBuf = rawName.Length <= StackLimit
                 ? stackalloc char[StackLimit]
                 : (namePool = ArrayPool<char>.Shared.Rent(rawName.Length));
             var nameLen = Normalize(rawName, nameBuf);
-            if (nameLen == 0) return false;
+            if (nameLen < query.Length) return false;
             var name = nameBuf[..nameLen];
 
             if (name.Contains(query, StringComparison.Ordinal)) return true;
@@ -49,13 +47,36 @@ public static class FuzzyMatch
             // Substring missed: accept the query as an in-order subsequence of the name.
             var matched = 0;
             foreach (var c in name)
-                if (matched < query.Length && c == query[matched]) matched++;
-            return matched == query.Length;
+                if (c == query[matched] && ++matched == query.Length) return true;
+            return false;
+        }
+        finally
+        {
+            if (namePool is not null) ArrayPool<char>.Shared.Return(namePool);
+        }
+    }
+
+    static string GetNormalizedQuery(string search)
+    {
+        if (cachedSearchNorm is not null &&
+            (ReferenceEquals(search, cachedSearchRaw) || string.Equals(search, cachedSearchRaw, StringComparison.Ordinal)))
+            return cachedSearchNorm;
+
+        char[]? queryPool = null;
+        Span<char> queryBuf = search.Length <= StackLimit
+            ? stackalloc char[StackLimit]
+            : (queryPool = ArrayPool<char>.Shared.Rent(search.Length));
+        try
+        {
+            var len = Normalize(search, queryBuf);
+            var norm = len == 0 ? "" : new string(queryBuf[..len]);
+            cachedSearchRaw = search;
+            cachedSearchNorm = norm;
+            return norm;
         }
         finally
         {
             if (queryPool is not null) ArrayPool<char>.Shared.Return(queryPool);
-            if (namePool is not null) ArrayPool<char>.Shared.Return(namePool);
         }
     }
 
@@ -64,7 +85,19 @@ public static class FuzzyMatch
     {
         var length = 0;
         foreach (var c in value)
-            if (char.IsLetterOrDigit(c)) dest[length++] = char.ToLowerInvariant(c);
+        {
+            if (c < 128)
+            {
+                if ((uint)(c - 'a') <= ('z' - 'a') || (uint)(c - '0') <= ('9' - '0'))
+                    dest[length++] = c;
+                else if ((uint)(c - 'A') <= ('Z' - 'A'))
+                    dest[length++] = (char)(c + ('a' - 'A'));
+            }
+            else if (char.IsLetterOrDigit(c))
+            {
+                dest[length++] = char.ToLowerInvariant(c);
+            }
+        }
         return length;
     }
 }

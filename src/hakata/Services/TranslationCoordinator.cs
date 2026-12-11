@@ -108,24 +108,24 @@ public sealed class TranslationCoordinator(ITranslationProvider provider, AppSet
             }
 
             var buffer = new StringBuilder();
-            var pending = new StringBuilder();
             TokenUsage? reported = null;
             var truncated = false;
-            var lastFlush = DateTime.UtcNow;
+            var lastFlushMs = Environment.TickCount64;
+            var flushedLen = 0;
             await foreach (var chunk in provider.TranslateAsync(text, from, to, settings.Options, tier, ct,
                 u => reported = u, cut => truncated = cut))
             {
                 // the strip is per character, so nothing hidden survives even in a one-token chunk
-                pending.Append(TextRules.StripHidden(chunk));
+                buffer.Append(TextRules.StripHidden(chunk));
                 // Coalesce model deltas: one callback per ~60ms instead of per token.
-                if ((DateTime.UtcNow - lastFlush).TotalMilliseconds < 60) continue;
-                buffer.Append(pending);
-                pending.Clear();
+                var nowMs = Environment.TickCount64;
+                if (nowMs - lastFlushMs < 60) continue;
                 onText(buffer.ToString());
-                lastFlush = DateTime.UtcNow;
+                flushedLen = buffer.Length;
+                lastFlushMs = nowMs;
             }
-            buffer.Append(pending);
-            onText(buffer.ToString());
+            if (flushedLen == 0 || buffer.Length != flushedLen)
+                onText(buffer.ToString());
 
             // providers that never send a usage chunk still get an honest, labelled estimate
             var usage = reported ?? TokenUsage.EstimatedFor(text, buffer.ToString());

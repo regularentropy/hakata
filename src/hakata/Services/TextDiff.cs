@@ -1,4 +1,5 @@
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 using System.Text;
 
@@ -89,52 +90,64 @@ public static class TextDiff
         List<string> newTokens, int newStart, int newLen)
     {
         var stride = newLen + 1;
-        var dp = new int[(oldLen + 1) * stride];
-
-        for (var i = oldLen - 1; i >= 0; i--)
+        var dpLen = (oldLen + 1) * stride;
+        var dp = ArrayPool<int>.Shared.Rent(dpLen);
+        try
         {
-            var oldTok = oldTokens[oldStart + i];
-            var row = i * stride;
-            var nextRow = (i + 1) * stride;
-            for (var j = newLen - 1; j >= 0; j--)
-            {
-                dp[row + j] = string.Equals(oldTok, newTokens[newStart + j], StringComparison.Ordinal)
-                    ? dp[nextRow + j + 1] + 1
-                    : Math.Max(dp[nextRow + j], dp[row + j + 1]);
-            }
-        }
+            // Only the bottom row and rightmost column are read before being written.
+            dp.AsSpan(oldLen * stride, stride).Clear();
+            for (var i = 0; i < oldLen; i++)
+                dp[i * stride + newLen] = 0;
 
-        var oi = 0;
-        var ni = 0;
-        while (oi < oldLen && ni < newLen)
-        {
-            if (string.Equals(oldTokens[oldStart + oi], newTokens[newStart + ni], StringComparison.Ordinal))
+            for (var i = oldLen - 1; i >= 0; i--)
             {
-                output.Add(new DiffSegment(DiffKind.Unchanged, oldTokens[oldStart + oi]));
-                oi++;
-                ni++;
+                var oldTok = oldTokens[oldStart + i];
+                var row = i * stride;
+                var nextRow = (i + 1) * stride;
+                for (var j = newLen - 1; j >= 0; j--)
+                {
+                    dp[row + j] = string.Equals(oldTok, newTokens[newStart + j], StringComparison.Ordinal)
+                        ? dp[nextRow + j + 1] + 1
+                        : Math.Max(dp[nextRow + j], dp[row + j + 1]);
+                }
             }
-            else if (dp[(oi + 1) * stride + ni] >= dp[oi * stride + ni + 1])
+
+            var oi = 0;
+            var ni = 0;
+            while (oi < oldLen && ni < newLen)
+            {
+                if (string.Equals(oldTokens[oldStart + oi], newTokens[newStart + ni], StringComparison.Ordinal))
+                {
+                    output.Add(new DiffSegment(DiffKind.Unchanged, oldTokens[oldStart + oi]));
+                    oi++;
+                    ni++;
+                }
+                else if (dp[(oi + 1) * stride + ni] >= dp[oi * stride + ni + 1])
+                {
+                    output.Add(new DiffSegment(DiffKind.Removed, oldTokens[oldStart + oi]));
+                    oi++;
+                }
+                else
+                {
+                    output.Add(new DiffSegment(DiffKind.Added, newTokens[newStart + ni]));
+                    ni++;
+                }
+            }
+
+            while (oi < oldLen)
             {
                 output.Add(new DiffSegment(DiffKind.Removed, oldTokens[oldStart + oi]));
                 oi++;
             }
-            else
+            while (ni < newLen)
             {
                 output.Add(new DiffSegment(DiffKind.Added, newTokens[newStart + ni]));
                 ni++;
             }
         }
-
-        while (oi < oldLen)
+        finally
         {
-            output.Add(new DiffSegment(DiffKind.Removed, oldTokens[oldStart + oi]));
-            oi++;
-        }
-        while (ni < newLen)
-        {
-            output.Add(new DiffSegment(DiffKind.Added, newTokens[newStart + ni]));
-            ni++;
+            ArrayPool<int>.Shared.Return(dp);
         }
     }
 
@@ -149,19 +162,24 @@ public static class TextDiff
     {
         if (raw.Count == 0) return raw;
         var merged = new List<DiffSegment>(raw.Count);
-        var current = raw[0];
+        var kind = raw[0].Kind;
+        var sb = new StringBuilder(raw[0].Text);
         for (var i = 1; i < raw.Count; i++)
         {
             var next = raw[i];
-            if (next.Kind == current.Kind)
-                current = current with { Text = current.Text + next.Text };
+            if (next.Kind == kind)
+            {
+                sb.Append(next.Text);
+            }
             else
             {
-                if (current.Text.Length > 0) merged.Add(current);
-                current = next;
+                if (sb.Length > 0) merged.Add(new DiffSegment(kind, sb.ToString()));
+                kind = next.Kind;
+                sb.Clear();
+                sb.Append(next.Text);
             }
         }
-        if (current.Text.Length > 0) merged.Add(current);
+        if (sb.Length > 0) merged.Add(new DiffSegment(kind, sb.ToString()));
         return merged;
     }
 

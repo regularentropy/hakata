@@ -81,10 +81,10 @@ public sealed class DiffTextBlock : SelectableTextBlock
         var segments = TextDiff.Compute(oldText, newText);
         if (segments.Count == 0) return;
 
-        var addedBg = ResolveBrush("DiffAddedBg", FallbackAddedBg);
-        var addedFg = ResolveBrush("DiffAddedFg", FallbackAddedFg);
-        var removedBg = ResolveBrush("DiffRemovedBg", FallbackRemovedBg);
-        var removedFg = ResolveBrush("DiffRemovedFg", FallbackRemovedFg);
+        IBrush? addedBg = null;
+        IBrush? addedFg = null;
+        IBrush? removedBg = null;
+        IBrush? removedFg = null;
 
         foreach (var seg in segments)
         {
@@ -94,6 +94,8 @@ public sealed class DiffTextBlock : SelectableTextBlock
                     inlines.Add(new Run(seg.Text));
                     break;
                 case DiffKind.Added:
+                    addedBg ??= ResolveBrush("DiffAddedBg", FallbackAddedBg);
+                    addedFg ??= ResolveBrush("DiffAddedFg", FallbackAddedFg);
                     inlines.Add(new Run(seg.Text)
                     {
                         Background = addedBg,
@@ -102,6 +104,8 @@ public sealed class DiffTextBlock : SelectableTextBlock
                     });
                     break;
                 case DiffKind.Removed:
+                    removedBg ??= ResolveBrush("DiffRemovedBg", FallbackRemovedBg);
+                    removedFg ??= ResolveBrush("DiffRemovedFg", FallbackRemovedFg);
                     inlines.Add(new Run(seg.Text)
                     {
                         Background = removedBg,

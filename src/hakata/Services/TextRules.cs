@@ -1,3 +1,5 @@
+using System;
+using System.Buffers;
 using System.Text;
 
 namespace Hakata.Services;
@@ -6,6 +8,20 @@ namespace Hakata.Services;
 /// never belong in a translation, and the scripts that ask for a romanised spelling.</summary>
 public static class TextRules
 {
+    // SIMD-accelerated lookup for all characters dropped by StripHidden.
+    static readonly SearchValues<char> HiddenChars = SearchValues.Create(
+        // C0 terminal escapes, keeping the three real whitespace controls (\t, \n, \r)
+        "\u0000\u0001\u0002\u0003\u0004\u0005\u0006\u0007\u0008\u000B\u000C\u000E\u000F" +
+        "\u0010\u0011\u0012\u0013\u0014\u0015\u0016\u0017\u0018\u0019\u001A\u001B\u001C\u001D\u001E\u001F" +
+        // C1, including more bidi escapes (U+0080..U+009F)
+        "\u0080\u0081\u0082\u0083\u0084\u0085\u0086\u0087\u0088\u0089\u008A\u008B\u008C\u008D\u008E\u008F" +
+        "\u0090\u0091\u0092\u0093\u0094\u0095\u0096\u0097\u0098\u0099\u009A\u009B\u009C\u009D\u009E\u009F" +
+        "\u200B\u200C\u200D\u200E\u200F" +                                 // zero-width marks, left-to-right marks
+        "\u202A\u202B\u202C\u202D\u202E" +                                 // bidi embedding and overrides
+        "\u2060\u2061\u2062\u2063\u2064" +                                 // invisible separators and plus signs
+        "\u2066\u2067\u2068\u2069\u206A\u206B\u206C\u206D\u206E\u206F" +   // bidi isolates
+        "\uFEFF");                                                         // BOM / zero-width no-break space
+
     /// <summary>
     /// Drops the characters a translation never needs: bidi controls display in a different order than
     /// they execute (Trojan Source), zero-width marks smuggle hidden text through copy-paste, and the
@@ -14,39 +30,33 @@ public static class TextRules
     /// </summary>
     internal static string StripHidden(string text)
     {
-        StringBuilder? cleaned = null;
-        for (var i = 0; i < text.Length; i++)
-        {
-            var c = text[i];
-            if (IsHidden(c))
-            {
-                cleaned ??= new StringBuilder(text, 0, i, text.Length);
-                continue;
-            }
-            cleaned?.Append(c);
-        }
-        return cleaned?.ToString() ?? text;
-    }
+        var span = text.AsSpan();
+        var idx = span.IndexOfAny(HiddenChars);
+        if (idx < 0) return text;
 
-    static bool IsHidden(char c) =>
-        c is (>= '\u200B' and <= '\u200F')      // zero-width marks, left-to-right marks
-          or (>= '\u202A' and <= '\u202E')      // bidi embedding and overrides
-          or (>= '\u2060' and <= '\u2064')      // invisible separators and plus signs
-          or (>= '\u2066' and <= '\u206F')      // bidi isolates
-          or '\uFEFF'                           // BOM / zero-width no-break space
-          or (>= '\u0080' and <= '\u009F')      // C1, including more bidi escapes
-        // other C0: terminal escapes, but the three real whitespace controls stay
-        || (c < ' ' && c != '\n' && c != '\r' && c != '\t');
+        var cleaned = new StringBuilder(text.Length - 1);
+        while (idx >= 0)
+        {
+            if (idx > 0) cleaned.Append(span[..idx]);
+            span = span[(idx + 1)..];
+            idx = span.IndexOfAny(HiddenChars);
+        }
+        if (!span.IsEmpty) cleaned.Append(span);
+        return cleaned.ToString();
+    }
 
     /// <summary>True when the text holds letters of a script that is normally romanised. Accented Latin is not one.</summary>
     public static bool NeedsRomanisation(string text)
     {
         foreach (var c in text)
+        {
+            if (c < '\u0370') continue;
             if (c is (>= '\u0370' and <= '\u1FFF') // Greek, Cyrillic, Hebrew, Arabic, Indic, Thai
                   or (>= '\u2E80' and <= '\u9FFF') // CJK, kana
                   or (>= '\uAC00' and <= '\uD7AF') // Hangul
                   or (>= '\uF900' and <= '\uFAFF')) // CJK compatibility
                 return true;
+        }
         return false;
     }
 

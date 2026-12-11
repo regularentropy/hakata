@@ -1,4 +1,5 @@
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 using System.IO;
 using System.Net.Http;
@@ -138,12 +139,12 @@ internal static class ProviderHttp
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
         deadline.CancelAfter(BodyDeadline);
         using var collected = new MemoryStream();
-        var buffer = new byte[16 * 1024];
+        var buffer = ArrayPool<byte>.Shared.Rent(16 * 1024);
         int read;
         var capped = false; // the loop ended on the cap, not on the end of the body
         try
         {
-            while ((read = await stream.ReadAsync(buffer.AsMemory(), deadline.Token)) > 0)
+            while ((read = await stream.ReadAsync(buffer.AsMemory(0, 16 * 1024), deadline.Token)) > 0)
             {
                 var room = cap - (int)collected.Length;
                 if (read <= room)
@@ -168,6 +169,10 @@ internal static class ProviderHttp
                 throw CutShort(collected.Length, declared.Value);
             throw;
         }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer);
+        }
         // a body shorter than the length the response headers promised was cut mid-transfer
         if (!capped && content.Headers.ContentLength is > 0 && collected.Length < content.Headers.ContentLength)
             throw CutShort(collected.Length, content.Headers.ContentLength.Value);
@@ -187,44 +192,82 @@ internal static class ProviderHttp
     internal static async IAsyncEnumerable<string?> ReadLines(StreamReader reader, int cap,
         [EnumeratorCancellation] CancellationToken ct, TimeSpan? idleTimeout = null)
     {
-        var buffer = new char[8192];
+        var buffer = ArrayPool<char>.Shared.Rent(8192);
         var pending = new StringBuilder();
         var dropped = false; // the line being collected went past the cap and is thrown away
-        int read;
-        while ((read = await ReadChunk(reader, buffer, idleTimeout, ct)) > 0)
-        {
-            var start = 0;
-            for (var i = 0; i < read; i++)
-            {
-                if (buffer[i] != '\n') continue;
-                if (!dropped) pending.Append(buffer, start, i - start);
-                yield return dropped ? null : pending.ToString().TrimEnd('\r');
-                pending.Clear();
-                dropped = false;
-                start = i + 1;
-            }
-            if (dropped) continue;
-            pending.Append(buffer, start, read - start);
-            if (pending.Length > cap) { pending.Clear(); dropped = true; }
-        }
-        if (dropped) yield return null;
-        else if (pending.Length > 0) yield return pending.ToString().TrimEnd('\r');
-    }
-
-    /// <summary>One chunk read. The idle deadline is a fresh linked token per read, so it restarts after
-    /// every chunk; a deadline hit means the stream stalled — an error, not the caller's own cancellation.</summary>
-    static async Task<int> ReadChunk(StreamReader reader, char[] buffer, TimeSpan? idleTimeout, CancellationToken ct)
-    {
-        if (idleTimeout is not { } idle) return await reader.ReadAsync(buffer.AsMemory(), ct);
-        using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        linked.CancelAfter(idle);
+        using var idleCts = idleTimeout is not null ? new CancellationTokenSource() : null;
+        using var ctReg = idleCts is not null
+            ? ct.Register(static s => ((CancellationTokenSource)s!).Cancel(), idleCts)
+            : default;
         try
         {
-            return await reader.ReadAsync(buffer.AsMemory(), linked.Token);
+            int read;
+            while ((read = await ReadChunk(reader, buffer, idleCts, idleTimeout, ct)) > 0)
+            {
+                var start = 0;
+                for (var i = 0; i < read; i++)
+                {
+                    if (buffer[i] != '\n') continue;
+                    if (dropped)
+                    {
+                        yield return null;
+                    }
+                    else if (pending.Length == 0)
+                    {
+                        var span = buffer.AsSpan(start, i - start).TrimEnd('\r');
+                        yield return span.IsEmpty ? "" : new string(span);
+                    }
+                    else
+                    {
+                        pending.Append(buffer, start, i - start);
+                        while (pending.Length > 0 && pending[^1] == '\r') pending.Length--;
+                        yield return pending.ToString();
+                        pending.Clear();
+                    }
+                    dropped = false;
+                    start = i + 1;
+                }
+                if (dropped) continue;
+                var rem = read - start;
+                if (rem > 0)
+                {
+                    pending.Append(buffer, start, rem);
+                    if (pending.Length > cap) { pending.Clear(); dropped = true; }
+                }
+            }
+            if (dropped) yield return null;
+            else if (pending.Length > 0)
+            {
+                while (pending.Length > 0 && pending[^1] == '\r') pending.Length--;
+                yield return pending.ToString();
+            }
+        }
+        finally
+        {
+            ArrayPool<char>.Shared.Return(buffer);
+        }
+    }
+
+    /// <summary>One chunk read. The idle deadline is re-armed on the shared CTS per read, so it restarts
+    /// after every chunk without per-chunk CTS allocations; a deadline hit means the stream stalled.</summary>
+    static async Task<int> ReadChunk(StreamReader reader, char[] buffer, CancellationTokenSource? idleCts,
+        TimeSpan? idleTimeout, CancellationToken ct)
+    {
+        if (idleCts is null || idleTimeout is not { } idle)
+            return await reader.ReadAsync(buffer.AsMemory(0, 8192), ct);
+        idleCts.CancelAfter(idle);
+        try
+        {
+            return await reader.ReadAsync(buffer.AsMemory(0, 8192), idleCts.Token);
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
             throw new HttpRequestException($"the stream stalled: no data for {idle.TotalSeconds:0.##}s");
+        }
+        finally
+        {
+            // Disarm while the caller processes yielded lines so consumer work cannot trip the read idle timer.
+            idleCts.CancelAfter(Timeout.InfiniteTimeSpan);
         }
     }
 

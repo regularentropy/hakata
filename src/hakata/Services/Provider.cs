@@ -215,14 +215,12 @@ public sealed partial class OpenAiCompatibleProvider(HttpClient http, AppSetting
         {
             // an overlong line means a broken or hostile endpoint: the stream is taken as cut
             if (maybe is not { } line) { onCut?.Invoke(true); yield break; }
-            // the last chunk carries the billing counters, but can also carry text — parse both
-            if (SseParser.ParseSseUsage(line) is { } usage) onUsage?.Invoke(usage);
-            var data = line.StartsWith("data:", StringComparison.Ordinal) ? line[5..].Trim() : "";
-            if (data == "[DONE]") { done = true; break; } // [DONE] is terminal: what follows is not part of the answer
-            var delta = SseParser.ParseSseDelta(line);
-            if (delta is { Length: > 0 }) yield return delta;
-            var reason = SseParser.ParseSseFinish(line);
-            if (reason.Length > 0) finish = reason;
+            // the last chunk carries the billing counters, but can also carry text — parse both in one JSON pass
+            var parsed = SseParser.ParseLine(line);
+            if (parsed.Usage is { } usage) onUsage?.Invoke(usage);
+            if (parsed.IsDone) { done = true; break; } // [DONE] is terminal: what follows is not part of the answer
+            if (parsed.Delta is { Length: > 0 } delta) yield return delta;
+            if (parsed.FinishReason is { Length: > 0 } reason) finish = reason;
         }
         onCut?.Invoke(SseParser.StreamWasCut(done, finish));
     }
